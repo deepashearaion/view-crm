@@ -12,8 +12,9 @@ import {
   setLifecycleStage,
   updateContact,
 } from '../api/contacts';
+import { createEnquiry } from '../api/enquiries';
 import { createLead, rescoreLead } from '../api/lead-intake';
-import { contactKeys, TIMELINE_PAGE_SIZE } from '../constants';
+import { contactKeys, enquiryKeys, TIMELINE_PAGE_SIZE } from '../constants';
 import type {
   ActivityRequest,
   Contact,
@@ -67,6 +68,10 @@ export interface CreateLeadResult {
   contact: Contact;
   /** Set when the lead was saved but the follow-up PATCH for the extra fields failed. */
   followUpError?: unknown;
+  /** Set when the lead was saved but its enquiry (Lead #n) could not be recorded. */
+  enquiryError?: unknown;
+  /** The lead number this capture got for the contact (1 for a new contact). */
+  enquirySeq?: number;
 }
 
 /**
@@ -94,11 +99,29 @@ export function useCreateLead() {
           followUpError = error;
         }
       }
+      // Each capture is one enquiry of the contact: #1 when new, the next number on a merge.
+      let enquiryError: unknown;
+      let enquirySeq: number | undefined;
+      try {
+        ({ seq: enquirySeq } = await createEnquiry({
+          contact_id: Number(lead.contactId),
+          existing_contact: !lead.created,
+          need: body.destination ?? '',
+          source: body.source ?? '',
+          channel: body.channel ?? '',
+          message: body.message ?? '',
+          notes: body.notes ?? '',
+          owner_id: lead.ownerId === null ? null : Number(lead.ownerId),
+        }));
+      } catch (error) {
+        enquiryError = error;
+      }
       const contact = await fetchContact(lead.contactId);
-      return { lead, contact, followUpError };
+      return { lead, contact, followUpError, enquiryError, enquirySeq };
     },
     onSuccess: ({ contact }) => {
       upsert(contact);
+      void queryClient.invalidateQueries({ queryKey: enquiryKeys.all });
       void queryClient.invalidateQueries({ queryKey: contactKeys.timeline(contact.id) });
     },
   });

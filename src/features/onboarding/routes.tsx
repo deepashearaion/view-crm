@@ -7,7 +7,7 @@ const invoicePage = (create: boolean) => () =>
     Component: () => <InvoicePage create={create} />,
   }));
 
-/** Mounted under /dashboard. */
+/** Mounted at the app root (/). */
 export const onboardingRoutes: RouteObject[] = [
   {
     path: 'onboarding',

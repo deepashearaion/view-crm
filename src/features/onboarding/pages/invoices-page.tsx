@@ -13,12 +13,15 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAccess } from '@/features/auth';
 import { useContacts } from '@/features/contacts';
 import { useDeals } from '@/features/deals';
+import { useInvoiceAdvances } from '@/features/quotes';
 import { toIstDate } from '@/lib/format';
 
 import { getInvoiceColumns } from '../components/invoice-columns';
 import { invoicePaths } from '../constants';
 import { useInvoiceActions } from '../hooks/use-invoice-actions';
+import { invoiceBalance, paymentsByInvoice } from '../balance';
 import { useAllInvoices } from '../hooks/use-invoices';
+import { usePayments } from '../hooks/use-payments';
 import type { InvoiceStatus } from '../types';
 
 type Tab = InvoiceStatus | 'all';
@@ -56,6 +59,8 @@ export default function InvoicesPage() {
   const { data: invoices = [], isPending, error, refetch } = useAllInvoices();
   const { data: contacts = [] } = useContacts();
   const { data: deals = [] } = useDeals();
+  const { data: payments } = usePayments();
+  const advances = useInvoiceAdvances();
   const { actions, dialogs } = useInvoiceActions();
   const [tab, setTab] = useState<Tab>('draft');
   const [search, setSearch] = useState('');
@@ -65,6 +70,10 @@ export default function InvoicesPage() {
     [contacts],
   );
   const dealTitles = useMemo(() => new Map(deals.map((deal) => [deal.id, deal.title])), [deals]);
+  const paidByInvoice = useMemo(
+    () => (payments ? paymentsByInvoice(payments) : undefined),
+    [payments],
+  );
 
   const counts = useMemo(() => {
     const result: Record<Tab, number> = { draft: 0, issued: 0, cancelled: 0, all: 0 };
@@ -85,6 +94,10 @@ export default function InvoicesPage() {
       getInvoiceColumns({
         contactName: (id) => (id ? contactNames.get(id) : undefined),
         dealTitle: (id) => (id ? dealTitles.get(id) : undefined),
+        balance: (invoice) =>
+          paidByInvoice
+            ? invoiceBalance(invoice, paidByInvoice.get(invoice.id), advances?.get(invoice.id))
+            : undefined,
         canEdit,
         canDelete,
         canCancel,
@@ -94,7 +107,17 @@ export default function InvoicesPage() {
         },
         actions,
       }),
-    [contactNames, dealTitles, canEdit, canDelete, canCancel, navigate, actions],
+    [
+      contactNames,
+      dealTitles,
+      paidByInvoice,
+      advances,
+      canEdit,
+      canDelete,
+      canCancel,
+      navigate,
+      actions,
+    ],
   );
 
   return (

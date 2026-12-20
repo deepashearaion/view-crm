@@ -58,49 +58,6 @@ export const DESTINATIONS = [
   'Singapore',
 ] as const;
 
-export const CONTACT_TYPES = [
-  'Customer',
-  'Lead',
-  'Partner',
-  'Vendor',
-  'Prospect',
-  'Other',
-] as const;
-export const CONTACTED_OPTIONS = ['Yes', 'No', 'Pending', 'Attempted'] as const;
-export const ADVANCE_STATUSES = [
-  'Received',
-  'Pending',
-  'Partially Received',
-  'Not Applicable',
-] as const;
-export const INVOICE_SHARED_OPTIONS = ['Yes', 'No', 'Drafted', 'Sent'] as const;
-export const POST_TRIP_OPTIONS = [
-  'Completed Successfully',
-  'Feedback Collected',
-  'Pending Feedback',
-  'Escalated',
-  'Other',
-] as const;
-export const TRIP_ISSUE_OPTIONS = [
-  'No Issues',
-  'Hotel Issue',
-  'Cab / Transport Issue',
-  'Flight Delay',
-  'Guide Issue',
-  'Resolved',
-  'Other',
-] as const;
-export const TICKET_OPTIONS = [
-  'Yes',
-  'No',
-  'In Progress',
-  'Partially Booked',
-  'Not Required',
-] as const;
-export const ARRANGEMENT_OPTIONS = ['Yes', 'No', 'In Progress', 'Pending', 'Confirmed'] as const;
-export const QUOTE_SHARED_OPTIONS = ['Yes', 'No', 'Shared', 'Draft', 'Pending'] as const;
-export const YES_NO = ['Yes', 'No'] as const;
-
 /** Lifecycle stages from the v1 API, in funnel order. */
 export const LIFECYCLE_STAGES = [
   { id: 'lead', label: 'Lead', variant: 'outline' },
@@ -135,4 +92,22 @@ export const contactKeys = {
   list: () => [...contactKeys.all, 'list'] as const,
   detail: (id: string) => [...contactKeys.all, 'detail', id] as const,
   timeline: (id: string) => [...contactKeys.all, 'timeline', id] as const,
+  fields: () => [...contactKeys.all, 'fields'] as const,
+  fieldValues: () => [...contactKeys.all, 'field-values'] as const,
+};
+
+export const ENQUIRY_STATUSES = [
+  { value: 'new', label: 'New', variant: 'ai' },
+  { value: 'follow_up', label: 'Follow-up', variant: 'warm' },
+  { value: 'quoted', label: 'Quoted', variant: 'decision' },
+  { value: 'won', label: 'Won', variant: 'human' },
+  { value: 'lost', label: 'Lost', variant: 'destructive' },
+] as const;
+
+export const enquiryStatusLabel = (status: string) =>
+  ENQUIRY_STATUSES.find((entry) => entry.value === status)?.label ?? status;
+
+export const enquiryKeys = {
+  all: ['lead-enquiries'] as const,
+  list: () => [...enquiryKeys.all, 'list'] as const,
 };

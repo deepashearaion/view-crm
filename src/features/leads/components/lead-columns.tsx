@@ -1,6 +1,14 @@
 import type { ColumnDef } from '@tanstack/react-table';
-import { ArrowRight, ExternalLink, RefreshCw, XCircle } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import {
+  ArrowRight,
+  ExternalLink,
+  FilePlus2,
+  FileQuestion,
+  PanelTop,
+  RefreshCw,
+  Repeat,
+  XCircle,
+} from 'lucide-react';
 
 import {
   DataTableColumnHeader,
@@ -9,87 +17,137 @@ import {
   type RowAction,
 } from '@/components/data/data-table';
 import { UserChip } from '@/components/data/user-chip';
+import { Badge } from '@/components/ui/badge';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { User } from '@/features/auth';
 import {
-  LIFECYCLE_STAGES,
-  LifecycleStageBadge,
+  ENQUIRY_STATUSES,
   OptedOutBadge,
   TemperatureBadge,
   type Contact,
-  type LifecycleStage,
+  type Enquiry,
+  type EnquiryStatus,
 } from '@/features/contacts';
 import { formatDateTime, formatRelativeTime } from '@/lib/format';
 
-import { stageMovesFor } from '../constants';
+import { STATUS_MOVES } from '../constants';
 
-const stageOrder = (stage: string) => LIFECYCLE_STAGES.findIndex((entry) => entry.id === stage);
+/** One lead: an enquiry together with the contact who made it. */
+export interface LeadRow extends Enquiry {
+  contact: Contact;
+}
+
+const statusOrder = (status: string) =>
+  ENQUIRY_STATUSES.findIndex((entry) => entry.value === status);
 
 const muted = <span className="text-muted-foreground">—</span>;
 
 interface LeadColumnOptions {
   users: Map<string, User>;
-  contactHref: (contact: Contact) => string;
-  onOpen: (contact: Contact) => void;
-  onRescore: (contact: Contact) => void;
-  onSetStage: (contact: Contact, stage: LifecycleStage) => void;
-  /** contacts.edit: shows re-score and stage changes. */
+  /** Opens the lead popup. */
+  onOpenLead: (row: LeadRow) => void;
+  onOpen: (row: LeadRow) => void;
+  onQuote: (row: LeadRow, kind: 'given' | 'requested') => void;
+  onRescore: (row: LeadRow) => void;
+  onSetStatus: (row: LeadRow, status: EnquiryStatus) => void;
+  /** contacts.edit: shows quoting, re-scoring and status changes. */
   canEdit: boolean;
 }
 
 export function getLeadColumns({
   users,
-  contactHref,
+  onOpenLead,
   onOpen,
+  onQuote,
   onRescore,
-  onSetStage,
+  onSetStatus,
   canEdit,
-}: LeadColumnOptions): ColumnDef<Contact>[] {
+}: LeadColumnOptions): ColumnDef<LeadRow>[] {
   return [
     {
       id: 'name',
-      accessorFn: (contact) => `${contact.fullName} ${contact.email} ${contact.mobile}`,
+      accessorFn: (row) =>
+        `${row.contact.fullName} ${row.contact.email} ${row.contact.mobile} #${String(row.seq)}`,
       meta: { label: 'Name' },
       enableHiding: false,
-      sortingFn: (a, b) => a.original.fullName.localeCompare(b.original.fullName),
+      sortingFn: (a, b) =>
+        a.original.contact.fullName.localeCompare(b.original.contact.fullName) ||
+        a.original.seq - b.original.seq,
       header: ({ column }) => <DataTableColumnHeader column={column} title="Name" />,
       cell: ({ row }) => (
         <div className="min-w-0">
           <p className="flex items-center gap-1.5 font-medium">
-            <Link
-              to={contactHref(row.original)}
-              className="truncate underline-offset-4 hover:underline"
+            <button
+              type="button"
+              className="truncate text-left underline-offset-4 hover:underline"
+              onClick={(event) => {
+                event.stopPropagation();
+                onOpenLead(row.original);
+              }}
             >
-              {row.original.fullName || 'Unnamed lead'}
-            </Link>
-            <OptedOutBadge optedOutAt={row.original.optedOutAt} />
+              {row.original.contact.fullName || 'Unnamed lead'}
+            </button>
+            <OptedOutBadge optedOutAt={row.original.contact.optedOutAt} />
           </p>
-          {(row.original.email || row.original.mobile) && (
-            <p className="truncate text-xs text-muted-foreground">
-              {row.original.email || row.original.mobile}
-            </p>
-          )}
+          <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
+            <span className="font-medium text-foreground/80">Lead #{row.original.seq}</span>
+            {row.original.seq > 1 && (
+              <Badge variant="decision" className="h-4 gap-1 px-1.5 text-[10px]">
+                <Repeat aria-hidden className="size-2.5" />
+                Asked again
+              </Badge>
+            )}
+            {(row.original.contact.mobile || row.original.contact.email) && (
+              <span className="truncate">
+                · {row.original.contact.mobile || row.original.contact.email}
+              </span>
+            )}
+          </p>
         </div>
       ),
     },
     {
+      id: 'need',
+      accessorKey: 'need',
+      meta: { label: 'Looking for' },
+      header: ({ column }) => <DataTableColumnHeader column={column} title="Looking for" />,
+      cell: ({ row }) => (
+        <span className="line-clamp-2 max-w-64">
+          {row.original.need || row.original.message || muted}
+        </span>
+      ),
+    },
+    {
       id: 'score',
-      accessorFn: (contact) => contact.score ?? -1,
+      accessorFn: (row) => row.contact.score ?? -1,
       meta: { label: 'Score' },
       enableGlobalFilter: false,
       header: ({ column }) => <DataTableColumnHeader column={column} title="Score" />,
-      cell: ({ row }) => <TemperatureBadge contact={row.original} />,
+      cell: ({ row }) => <TemperatureBadge contact={row.original.contact} />,
     },
     {
-      id: 'lifecycle',
-      accessorKey: 'lifecycleStage',
-      meta: { label: 'Stage' },
+      id: 'status',
+      accessorKey: 'status',
+      meta: { label: 'Status' },
       filterFn: facetFilterFn,
       enableGlobalFilter: false,
-      sortingFn: (a, b) =>
-        stageOrder(a.original.lifecycleStage) - stageOrder(b.original.lifecycleStage),
-      header: ({ column }) => <DataTableColumnHeader column={column} title="Stage" />,
-      cell: ({ row }) => <LifecycleStageBadge stage={row.original.lifecycleStage} />,
+      sortingFn: (a, b) => statusOrder(a.original.status) - statusOrder(b.original.status),
+      header: ({ column }) => <DataTableColumnHeader column={column} title="Status" />,
+      cell: ({ row }) => {
+        const entry = ENQUIRY_STATUSES.find((item) => item.value === row.original.status);
+        return (
+          <div className="space-y-0.5">
+            <Badge variant={entry?.variant ?? 'secondary'}>
+              {entry?.label ?? row.original.status}
+            </Badge>
+            {row.original.status === 'lost' && row.original.lostReason && (
+              <p className="line-clamp-1 text-xs text-muted-foreground">
+                {row.original.lostReason}
+              </p>
+            )}
+          </div>
+        );
+      },
     },
     {
       id: 'source',
@@ -100,36 +158,27 @@ export function getLeadColumns({
       cell: ({ getValue }) => getValue<string>() || muted,
     },
     {
-      id: 'destination',
-      accessorKey: 'destination',
-      meta: { label: 'Destination' },
-      header: ({ column }) => <DataTableColumnHeader column={column} title="Destination" />,
-      cell: ({ getValue }) => getValue<string>() || muted,
-    },
-    {
       id: 'owner',
-      accessorFn: (contact) => contact.leadOwnerId ?? '',
+      accessorFn: (row) => row.ownerId ?? '',
       meta: { label: 'Owner' },
       filterFn: facetFilterFn,
       enableGlobalFilter: false,
       sortingFn: (a, b) =>
-        (users.get(a.original.leadOwnerId ?? '')?.name ?? '').localeCompare(
-          users.get(b.original.leadOwnerId ?? '')?.name ?? '',
+        (users.get(a.original.ownerId ?? '')?.name ?? '').localeCompare(
+          users.get(b.original.ownerId ?? '')?.name ?? '',
         ),
       header: ({ column }) => <DataTableColumnHeader column={column} title="Owner" />,
       cell: ({ row }) => (
-        <UserChip
-          name={row.original.leadOwnerId ? users.get(row.original.leadOwnerId)?.name : undefined}
-        />
+        <UserChip name={row.original.ownerId ? users.get(row.original.ownerId)?.name : undefined} />
       ),
     },
     {
       id: 'createdAt',
       accessorKey: 'createdAt',
-      meta: { label: 'Captured', className: 'whitespace-nowrap' },
+      meta: { label: 'Received', className: 'whitespace-nowrap' },
       sortingFn: 'datetime',
       enableGlobalFilter: false,
-      header: ({ column }) => <DataTableColumnHeader column={column} title="Captured" />,
+      header: ({ column }) => <DataTableColumnHeader column={column} title="Received" />,
       cell: ({ getValue }) => (
         <Tooltip>
           <TooltipTrigger asChild>
@@ -148,47 +197,79 @@ export function getLeadColumns({
       meta: { className: 'w-12 text-right' },
       header: () => <span className="sr-only">Actions</span>,
       cell: ({ row }) => {
-        const contact = row.original;
+        const lead = row.original;
         const actions: RowAction[] = [
+          {
+            label: 'Open lead',
+            icon: PanelTop,
+            onSelect: () => {
+              onOpenLead(lead);
+            },
+          },
           {
             label: 'Open contact',
             icon: ExternalLink,
             onSelect: () => {
-              onOpen(contact);
+              onOpen(lead);
             },
           },
         ];
         if (canEdit) {
-          const { forward, canLose } = stageMovesFor(contact.lifecycleStage);
+          const open = lead.status !== 'won' && lead.status !== 'lost';
+          if (open) {
+            actions.push(
+              {
+                label: 'Give a quote',
+                icon: FilePlus2,
+                separatorBefore: true,
+                onSelect: () => {
+                  onQuote(lead, 'given');
+                },
+              },
+              {
+                label: 'Request a quote',
+                icon: FileQuestion,
+                onSelect: () => {
+                  onQuote(lead, 'requested');
+                },
+              },
+            );
+          }
           actions.push({
             label: 'Re-score',
             icon: RefreshCw,
+            separatorBefore: !open,
             onSelect: () => {
-              onRescore(contact);
+              onRescore(lead);
             },
           });
-          forward.forEach((move, index) => {
+          STATUS_MOVES.filter((move) => move.status !== lead.status).forEach((move, index) => {
             actions.push({
               label: move.label,
               icon: ArrowRight,
               separatorBefore: index === 0,
               onSelect: () => {
-                onSetStage(contact, move.stage);
+                onSetStatus(lead, move.status);
               },
             });
           });
-          if (canLose)
+          if (lead.status !== 'lost')
             actions.push({
               label: 'Mark as lost',
               icon: XCircle,
               destructive: true,
               separatorBefore: true,
               onSelect: () => {
-                onSetStage(contact, 'lost');
+                onSetStatus(lead, 'lost');
               },
             });
         }
-        return <DataTableRowActions label={`Actions for ${contact.fullName}`} actions={actions} />;
+        return (
+          <DataTableRowActions
+            label={`Actions for ${lead.contact.fullName} lead #${String(lead.seq)}`}
+            actions={actions}
+          />
+        );
       },
     },
   ];

@@ -5,18 +5,16 @@ import {
   CalendarCheck,
   FileText,
   FolderOpen,
+  Home,
   Inbox,
-  LayoutDashboard,
-  ListChecks,
   Package,
+  Phone,
   PhoneCall,
   Receipt,
-  Repeat,
-  Rocket,
   Settings,
-  SquareKanban,
-  Upload,
+  Sparkles,
   Users,
+  Wallet,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -34,120 +32,158 @@ export interface NavItem {
   keywords?: string[];
 }
 
+/**
+ * One top-level menu entry. The first item is the page the entry opens; any further items are
+ * related pages shown underneath it (and in the collapsed rail's flyout).
+ */
 export interface NavGroup {
   label: string;
-  /** Icon for the collapsed rail; defaults to the first item's icon. */
-  icon?: LucideIcon;
+  /** Icon for the entry in the menu, the rail and the Home tiles. */
+  icon: LucideIcon;
   items: NavItem[];
 }
 
-/** Sidebar navigation, grouped by workflow stage: Leads → Nurture → Deals → Onboarding → Reports. */
+/**
+ * The ten menu entries from the CRM design, in its order. Every existing page lives under the
+ * entry it belongs to, so nothing is unreachable.
+ */
 export const navGroups: NavGroup[] = [
   {
-    label: 'Overview',
+    label: 'Home',
+    icon: Home,
     items: [
-      { title: 'Home', to: paths.home, icon: LayoutDashboard, keywords: ['dashboard', 'sales'] },
+      { title: 'Home', to: paths.home, icon: Home, keywords: ['dashboard', 'today', 'work'] },
     ],
   },
   {
     label: 'Leads',
-    icon: Users,
+    icon: Inbox,
     items: [
       {
         title: 'Leads',
         to: paths.leads,
         icon: Inbox,
         workflow: 'ai',
-        keywords: ['capture', 'score'],
+        keywords: ['capture', 'score', 'missed', 'enquiry', 'enquiries'],
       },
-      { title: 'Contacts', to: paths.contacts, icon: Users, keywords: ['people'] },
+      // Hidden for now: Tasks (paths.tasks) and Bulk import (paths.import). Their pages still work.
+    ],
+  },
+  {
+    label: 'Contacts',
+    icon: Users,
+    items: [
+      { title: 'Contacts', to: paths.contacts, icon: Users, keywords: ['people', 'customers'] },
       { title: 'Companies', to: paths.companies, icon: Building2, keywords: ['accounts'] },
-      { title: 'Bulk import', to: paths.import, icon: Upload, keywords: ['csv', 'excel'] },
-    ],
-  },
-  {
-    label: 'Nurture',
-    items: [
       {
-        title: 'Sequences',
-        to: paths.nurture,
-        icon: Repeat,
-        workflow: 'ai',
-        keywords: ['cadence', 'email', 'whatsapp'],
+        title: 'File cabinet',
+        to: paths.files,
+        icon: FolderOpen,
+        keywords: ['documents', 'cabinet'],
       },
     ],
   },
   {
-    label: 'Deals',
+    label: 'Call / Text',
+    icon: Phone,
     items: [
       {
-        title: 'Pipeline',
-        to: paths.deals,
-        icon: SquareKanban,
-        workflow: 'human',
-        keywords: ['deals', 'kanban'],
+        title: 'Call / Text',
+        to: paths.talk,
+        icon: Phone,
+        keywords: ['call', 'whatsapp', 'email', 'message', 'text'],
       },
-      { title: 'Tasks', to: paths.tasks, icon: ListChecks, keywords: ['activities', 'follow-up'] },
-      { title: 'Quotations', to: paths.quotations, icon: FileText, keywords: ['quote'] },
-    ],
-  },
-  {
-    label: 'Onboarding',
-    items: [
-      {
-        title: 'Onboarding',
-        to: paths.onboarding,
-        icon: Rocket,
-        workflow: 'ai',
-        keywords: ['welcome'],
-      },
-      { title: 'Invoices', to: paths.invoices, icon: Receipt, keywords: ['billing'] },
-      { title: 'Products & services', to: paths.products, icon: Package, keywords: ['catalog'] },
-    ],
-  },
-  {
-    label: 'Reports',
-    items: [{ title: 'Reports', to: paths.reports, icon: BarChart3, keywords: ['analytics'] }],
-  },
-  {
-    label: 'Workspace',
-    icon: FolderOpen,
-    items: [
-      { title: 'Attendance', to: paths.attendance, icon: CalendarCheck },
-      { title: 'File cabinet', to: paths.files, icon: FolderOpen, keywords: ['documents'] },
       {
         title: 'Call recordings',
         to: paths.callRecordings,
         icon: PhoneCall,
-        keywords: ['calls', 'logs'],
+        keywords: ['calls', 'recordings', 'logs'],
       },
+    ],
+  },
+  {
+    label: 'Quotes',
+    icon: FileText,
+    items: [
+      {
+        title: 'Quotes',
+        to: paths.quotations,
+        icon: FileText,
+        keywords: ['quotation', 'give a quote', 'request a quote', 'approval'],
+      },
+      {
+        title: 'Products & services',
+        to: paths.products,
+        icon: Package,
+        keywords: ['products', 'catalog'],
+      },
+    ],
+  },
+  {
+    label: 'Invoices',
+    icon: Receipt,
+    items: [{ title: 'Invoices', to: paths.invoices, icon: Receipt, keywords: ['billing', 'gst'] }],
+  },
+  {
+    label: 'Money',
+    icon: Wallet,
+    items: [
+      {
+        title: 'Money',
+        to: paths.money,
+        icon: Wallet,
+        keywords: ['collect', 'payments', 'gst', 'cash', 'next 30 days'],
+      },
+    ],
+  },
+  {
+    label: 'Reports',
+    icon: BarChart3,
+    items: [{ title: 'Reports', to: paths.reports, icon: BarChart3, keywords: ['analytics'] }],
+  },
+  {
+    label: 'Ask AI',
+    icon: Sparkles,
+    items: [
+      {
+        title: 'Ask AI',
+        to: paths.ask,
+        icon: Sparkles,
+        workflow: 'ai',
+        keywords: ['assistant', 'question', 'chat'],
+      },
+    ],
+  },
+  {
+    label: 'Settings',
+    icon: Settings,
+    items: [
+      {
+        title: 'Settings',
+        to: paths.settings,
+        icon: Settings,
+        keywords: ['users', 'roles', 'permissions', 'team', 'access'],
+      },
+      {
+        title: 'Automation',
+        to: paths.automation,
+        icon: Bot,
+        workflow: 'ai',
+        keywords: ['scoring', 'routing', 'whatsapp', 'reply'],
+      },
+      { title: 'Attendance', to: paths.attendance, icon: CalendarCheck, keywords: ['leave'] },
     ],
   },
 ];
 
-export const settingsNav: NavItem[] = [
-  {
-    title: 'Automation',
-    to: paths.automation,
-    icon: Bot,
-    workflow: 'ai',
-    keywords: ['scoring', 'routing', 'settings'],
-  },
-  {
-    title: 'Settings',
-    to: paths.settings,
-    icon: Settings,
-    keywords: ['users', 'roles', 'permissions', 'team', 'access'],
-  },
-];
-
-export const allNavItems: NavItem[] = [
-  ...navGroups.flatMap((group) => group.items),
-  ...settingsNav,
-];
+export const allNavItems: NavItem[] = navGroups.flatMap((group) => group.items);
 
 export function isItemActive(item: NavItem, pathname: string) {
   return pathname === item.to || pathname.startsWith(`${item.to}/`);
+}
+
+export function isGroupActive(group: NavGroup, pathname: string) {
+  return group.items.some((item) => isItemActive(item, pathname));
 }
 
 type NavRequirement = readonly [PermissionModule, PermissionAction];
@@ -162,9 +198,11 @@ const NAV_REQUIREMENTS: Partial<Record<AppPath, readonly NavRequirement[]>> = {
   [paths.import]: [['contacts', 'create']],
   [paths.nurture]: [['nurture', 'view']],
   [paths.deals]: [['deals', 'view']],
+  [paths.quotations]: [['contacts', 'view']],
   [paths.tasks]: [['tasks', 'view']],
   [paths.onboarding]: [['invoices', 'view']],
   [paths.invoices]: [['invoices', 'view']],
+  [paths.money]: [['invoices', 'view']],
   [paths.reports]: [['reports', 'view']],
   [paths.automation]: [['settings', 'view']],
   [paths.settings]: [
@@ -174,16 +212,12 @@ const NAV_REQUIREMENTS: Partial<Record<AppPath, readonly NavRequirement[]>> = {
 };
 
 /** Menu entries the user may open; `can` comes from useAccess(). */
-export function visibleNav(can: (module: PermissionModule, action: PermissionAction) => boolean): {
-  groups: NavGroup[];
-  settings: NavItem[];
-} {
+export function visibleNav(
+  can: (module: PermissionModule, action: PermissionAction) => boolean,
+): NavGroup[] {
   const allowed = (item: NavItem) =>
     NAV_REQUIREMENTS[item.to]?.some(([module, action]) => can(module, action)) ?? true;
-  return {
-    groups: navGroups
-      .map((group) => ({ ...group, items: group.items.filter(allowed) }))
-      .filter((group) => group.items.length > 0),
-    settings: settingsNav.filter(allowed),
-  };
+  return navGroups
+    .map((group) => ({ ...group, items: group.items.filter(allowed) }))
+    .filter((group) => group.items.length > 0);
 }

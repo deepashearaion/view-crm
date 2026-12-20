@@ -1,15 +1,18 @@
 import type { z } from 'zod';
 
 import type { LEAD_STATUSES } from './constants';
-import type { activityFormSchema, contactFormSchema, contactTripSchema } from './schemas';
+import type { activityFormSchema, contactFormSchema } from './schemas';
 
 export type LeadStatusId = (typeof LEAD_STATUSES)[number]['id'];
 
 export type LifecycleStage = 'lead' | 'mql' | 'sql' | 'opportunity' | 'customer' | 'lost';
 export type Temperature = 'cold' | 'warm' | 'hot';
 
-/** Trip details captured by the travel desk. Not persisted by the backend yet. */
-export type ContactTripDetails = z.infer<typeof contactTripSchema>;
+/** Value of a user-defined contact field: text/number as a string, Yes/No as a boolean. */
+export type ContactFieldValue = string | boolean;
+
+/** contact id → field id → value. */
+export type ContactFieldValues = Record<string, Record<string, ContactFieldValue>>;
 
 export interface ContactScoreDto {
   score: number;
@@ -41,8 +44,6 @@ export interface ContactDto {
   marketing_opt_out_at?: string | null;
   created_at: string;
   updated_at: string;
-  /** Only stored by the mock API until the backend adds trip columns. */
-  trip?: ContactTripDetails;
 }
 
 /** Writable fields for legacy POST/PATCH /api/contacts (no v1-only fields). */
@@ -60,7 +61,6 @@ export type ContactWriteDto = Partial<
     | 'destination'
     | 'source'
     | 'notes'
-    | 'trip'
   >
 >;
 
@@ -81,7 +81,6 @@ export interface Contact {
   notes: string;
   createdAt: string;
   updatedAt: string;
-  trip?: ContactTripDetails;
   /** Defaults to `lead` when the response didn't carry it (legacy routes). */
   lifecycleStage: LifecycleStage;
   /** Rules-based lead score, null when not scored yet. */
@@ -197,3 +196,73 @@ export interface ActivityRequest {
 
 export type ActivityFormValues = z.input<typeof activityFormSchema>;
 export type ActivityFormOutput = z.output<typeof activityFormSchema>;
+
+// ---- Enquiries: each lead is one enquiry (transaction) of a contact ----
+
+/** Where one enquiry stands. */
+export type EnquiryStatus = 'new' | 'follow_up' | 'quoted' | 'won' | 'lost';
+
+/**
+ * GET /api/lead-enquiries item. `seq` numbers a contact's enquiries: 1 for the first time they
+ * asked, 2 for the next, and so on.
+ */
+export interface EnquiryDto {
+  id: number;
+  contact_id: number;
+  seq: number;
+  status: EnquiryStatus;
+  need: string;
+  source: string;
+  channel: string;
+  message: string;
+  notes: string;
+  owner_id: number | null;
+  lost_reason: string;
+  created_at: string;
+  updated_at: string;
+}
+
+/** POST /api/lead-enquiries body. */
+export interface EnquiryCreateDto {
+  contact_id: number;
+  /** True when the enquiry was merged into a contact that already existed. */
+  existing_contact: boolean;
+  /** Only to save a contact's first enquiry that so far existed only as its contact record. */
+  seq?: 1;
+  status?: EnquiryStatus;
+  need?: string;
+  source?: string;
+  channel?: string;
+  message?: string;
+  notes?: string;
+  owner_id?: number | null;
+  lost_reason?: string;
+  created_at?: string;
+}
+
+/** PATCH /api/lead-enquiries/{id} body. */
+export interface EnquiryPatchDto {
+  status?: EnquiryStatus;
+  need?: string;
+  notes?: string;
+  lost_reason?: string;
+}
+
+export interface Enquiry {
+  /** A stored id, or `c{contactId}` for a first enquiry known only from its contact. */
+  id: string;
+  contactId: string;
+  seq: number;
+  status: EnquiryStatus;
+  need: string;
+  source: string;
+  channel: string;
+  message: string;
+  notes: string;
+  ownerId: string | null;
+  lostReason: string;
+  createdAt: string;
+  updatedAt: string;
+  /** Not stored yet: the first enquiry, read from the contact itself. */
+  virtual: boolean;
+}

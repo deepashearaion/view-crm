@@ -7,7 +7,7 @@ const productsPage = (createOnMount: boolean) => () =>
     Component: () => <ProductsPage createOnMount={createOnMount} />,
   }));
 
-/** Mounted under /dashboard. */
+/** Mounted at the app root (/). */
 export const productsRoutes: RouteObject[] = [
   {
     path: 'products',

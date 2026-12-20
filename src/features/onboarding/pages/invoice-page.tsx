@@ -7,6 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useAccess } from '@/features/auth';
 import { useContacts } from '@/features/contacts';
 import { useDeals } from '@/features/deals';
+import { useLinkQuoteInvoice } from '@/features/quotes';
 import { errorMessage, isHttpError } from '@/services';
 
 import { InvoiceEditor } from '../components/invoice-editor';
@@ -48,6 +49,8 @@ export default function InvoicePage({ create = false }: { create?: boolean }) {
   const { data: contacts = [] } = useContacts();
   const { data: deals = [] } = useDeals();
   const { actions, dialogs } = useInvoiceActions();
+  const linkQuote = useLinkQuoteInvoice();
+  const quoteId = searchParams.get('quote') ?? undefined;
 
   const backToList = () => {
     void navigate(invoicePaths.list, { replace: true });
@@ -78,7 +81,11 @@ export default function InvoicePage({ create = false }: { create?: boolean }) {
           profileReady={profileReady}
           initialDealId={searchParams.get('deal') ?? undefined}
           initialContactId={searchParams.get('contact') ?? undefined}
+          initialQuoteId={quoteId}
           onCreated={(invoice) => {
+            // Remember the invoice on the quote so it isn't raised twice. The draft is saved
+            // either way, so a failed link only costs the shortcut.
+            if (quoteId) linkQuote.mutate({ quoteId, invoiceId: invoice.id });
             void navigate(invoicePaths.detail(invoice.id), { replace: true });
           }}
           onSaved={() => undefined}
@@ -156,6 +163,7 @@ export default function InvoicePage({ create = false }: { create?: boolean }) {
           dealTitle={dealTitle}
           canSend={canEdit}
           canCancel={access.canAll('invoices', 'delete')}
+          canRecordPayment={canEdit}
           actions={actions}
         />
       )}

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 
 import { useAccess } from '@/features/auth';
-import { navGroups, settingsNav, visibleNav } from '@/routes/nav';
+import { navGroups, visibleNav } from '@/routes/nav';
 
 /**
  * The sidebar and command menu, trimmed to what the signed-in user may open. Until /api/v1/me
@@ -9,8 +9,5 @@ import { navGroups, settingsNav, visibleNav } from '@/routes/nav';
  */
 export function useVisibleNav() {
   const access = useAccess();
-  return useMemo(
-    () => (access.ready ? visibleNav(access.can) : { groups: navGroups, settings: settingsNav }),
-    [access],
-  );
+  return useMemo(() => (access.ready ? visibleNav(access.can) : navGroups), [access]);
 }

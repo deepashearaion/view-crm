@@ -1,29 +1,5 @@
 import { z } from 'zod';
 
-import {
-  ADVANCE_STATUSES,
-  ARRANGEMENT_OPTIONS,
-  CONTACT_TYPES,
-  CONTACTED_OPTIONS,
-  INVOICE_SHARED_OPTIONS,
-  POST_TRIP_OPTIONS,
-  QUOTE_SHARED_OPTIONS,
-  TICKET_OPTIONS,
-  TRIP_ISSUE_OPTIONS,
-  YES_NO,
-} from './constants';
-
-const optionalText = z.string().trim().optional();
-const optionalEnum = <T extends readonly [string, ...string[]]>(values: T) =>
-  z.union([z.enum(values), z.literal('')]).optional();
-const optionalAmount = z
-  .string()
-  .trim()
-  .refine((value) => value === '' || (!Number.isNaN(Number(value)) && Number(value) >= 0), {
-    message: 'Enter a positive amount.',
-  })
-  .optional();
-
 const optionalTenDigits = (label: string) =>
   z
     .string()
@@ -32,29 +8,6 @@ const optionalTenDigits = (label: string) =>
     .refine((digits) => digits === '' || digits.length === 10, {
       message: `${label} must be exactly 10 digits.`,
     });
-
-/** Travel-desk details (stored by the mock API only until the backend adds columns). */
-export const contactTripSchema = z.object({
-  type: optionalEnum(CONTACT_TYPES),
-  contacted: optionalEnum(CONTACTED_OPTIONS),
-  whatsappOptIn: optionalEnum(YES_NO),
-  state: optionalText,
-  address: optionalText,
-  spokenLanguage: optionalText,
-  travelDate: optionalText,
-  travellers: optionalText,
-  children: optionalText,
-  totalAmount: optionalAmount,
-  advanceAmount: optionalAmount,
-  advanceStatus: optionalEnum(ADVANCE_STATUSES),
-  invoiceShared: optionalEnum(INVOICE_SHARED_OPTIONS),
-  quoteRequired: optionalEnum(YES_NO),
-  quoteShared: optionalEnum(QUOTE_SHARED_OPTIONS),
-  ticketsBooked: optionalEnum(TICKET_OPTIONS),
-  arrangementsMade: optionalEnum(ARRANGEMENT_OPTIONS),
-  postTrip: optionalEnum(POST_TRIP_OPTIONS),
-  tripIssues: optionalEnum(TRIP_ISSUE_OPTIONS),
-});
 
 export const contactFormSchema = z
   .object({
@@ -75,32 +28,54 @@ export const contactFormSchema = z
     destination: z.string().trim(),
     source: z.string().trim(),
     notes: z.string().trim().max(2000, 'Notes can be at most 2000 characters.'),
-    trip: contactTripSchema,
+    /** User-defined fields, keyed by field id. */
+    customFields: z.record(z.string(), z.union([z.string(), z.boolean()])),
   })
   // POST /api/v1/leads needs first_name plus an email or a mobile number.
   .refine((values) => values.email !== '' || values.mobile !== '', {
     message: 'Enter an email or a mobile number.',
     path: ['mobile'],
-  })
-  .refine(
-    (values) =>
-      !values.trip.advanceAmount ||
-      !values.trip.totalAmount ||
-      Number(values.trip.advanceAmount) <= Number(values.trip.totalAmount),
-    { message: 'Advance cannot exceed the total amount.', path: ['trip', 'advanceAmount'] },
-  );
+  });
 
-export const ACTIVITY_LOG_KINDS = ['note', 'call', 'email'] as const;
+/** What can be logged by hand: a note, or a call or text with the customer. */
+export const ACTIVITY_LOG_KINDS = ['note', 'call_text'] as const;
 
-/** Log a note / call / email on a contact's timeline. */
+/** How a call / text happened. */
+export const CALL_TEXT_SOURCE_IDS = ['call', 'whatsapp', 'sms', 'email'] as const;
+
+/**
+ * Log activity on a contact's timeline. A note has only its notes. A call / text has when it
+ * happened, how (call, WhatsApp, SMS or email) and notes.
+ */
 export const activityFormSchema = z
   .object({
     kind: z.enum(ACTIVITY_LOG_KINDS),
-    direction: z.union([z.enum(['inbound', 'outbound']), z.literal('')]),
-    summary: z.string().trim().max(200, 'Summary can be at most 200 characters.'),
-    body: z.string().trim().max(5000, 'Details can be at most 5000 characters.'),
+    occurredAt: z.date().optional(),
+    source: z.union([z.enum(CALL_TEXT_SOURCE_IDS), z.literal('')]),
+    notes: z.string().trim().max(5000, 'Notes can be at most 5000 characters.'),
   })
-  .refine((values) => values.summary !== '' || values.body !== '', {
-    message: 'Write a summary or some details.',
-    path: ['body'],
+  .superRefine((values, context) => {
+    if (values.kind === 'note') {
+      if (!values.notes)
+        context.addIssue({ code: 'custom', message: 'Write a note.', path: ['notes'] });
+      return;
+    }
+    if (!values.occurredAt)
+      context.addIssue({
+        code: 'custom',
+        message: 'Pick the date and time.',
+        path: ['occurredAt'],
+      });
+    else if (values.occurredAt.getTime() > Date.now() + 60_000)
+      context.addIssue({
+        code: 'custom',
+        message: 'The date and time can’t be in the future.',
+        path: ['occurredAt'],
+      });
+    if (!values.source)
+      context.addIssue({
+        code: 'custom',
+        message: 'Pick call, WhatsApp, SMS or email.',
+        path: ['source'],
+      });
   });

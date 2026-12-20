@@ -19,4 +19,5 @@ export { useFiles } from './file-cabinet/hooks/use-files';
 export { useContactRecordCounts } from './hooks/use-contact-record-counts';
 export { ContactCallsPanel } from './components/contact-calls-panel';
 export { ContactFilesPanel } from './components/contact-files-panel';
+export { LogCallDialog } from './components/log-call-dialog';
 export { extrasRoutes } from './routes';

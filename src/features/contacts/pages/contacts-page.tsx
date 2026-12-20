@@ -1,4 +1,13 @@
-import { ChevronDown, Download, Plus, Trash2, Upload, UserRoundPlus, Users } from 'lucide-react';
+import {
+  ChevronDown,
+  Download,
+  Plus,
+  Settings2,
+  Trash2,
+  Upload,
+  UserRoundPlus,
+  Users,
+} from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -26,6 +35,7 @@ import { formatDateTime } from '@/lib/format';
 import { paths } from '@/routes/paths';
 
 import { getContactColumns } from '../components/contact-columns';
+import { ContactFieldsDialog } from '../components/contact-fields-dialog';
 import { ContactSheet } from '../components/contact-sheet';
 import {
   LEAD_SOURCES,
@@ -35,6 +45,7 @@ import {
   lifecycleStageById,
   TEMPERATURES,
 } from '../constants';
+import { useContactFields, useContactFieldValues } from '../hooks/use-contact-fields';
 import { useBulkUpdateContacts, useContacts, useDeleteContacts } from '../hooks/use-contacts';
 import type { Contact } from '../types';
 
@@ -71,6 +82,9 @@ export default function ContactsPage({ createOnMount = false }: { createOnMount?
   const companies = useCompanyLookup();
   const bulkUpdate = useBulkUpdateContacts();
   const deleteContacts = useDeleteContacts();
+  const { data: customFields = [] } = useContactFields();
+  const { data: fieldValues = {} } = useContactFieldValues();
+  const [fieldsOpen, setFieldsOpen] = useState(false);
 
   const [search, setSearch] = useState('');
   const [scope, setScope] = useState<Scope>('all');
@@ -100,6 +114,8 @@ export default function ContactsPage({ createOnMount = false }: { createOnMount?
       getContactColumns({
         users,
         companies,
+        customFields,
+        fieldValues,
         onView: (contact) => {
           setSheetState({ mode: 'view', id: contact.id });
         },
@@ -112,7 +128,7 @@ export default function ContactsPage({ createOnMount = false }: { createOnMount?
         canEdit,
         canDelete,
       }),
-    [users, companies, setSheetState, canEdit, canDelete],
+    [users, companies, customFields, fieldValues, setSheetState, canEdit, canDelete],
   );
 
   const ownerFacets: FacetOption[] = userList.map((user) => ({ value: user.id, label: user.name }));
@@ -136,6 +152,13 @@ export default function ContactsPage({ createOnMount = false }: { createOnMount?
         header: 'Company',
         value: (c) => (c.companyId === null ? '' : companies.get(String(c.companyId))?.name),
       },
+      ...customFields.map<CsvColumn<Contact>>((field) => ({
+        header: field.label,
+        value: (c) => {
+          const value = fieldValues[c.id]?.[field.id];
+          return typeof value === 'boolean' ? (value ? 'Yes' : 'No') : (value ?? '');
+        },
+      })),
       { header: 'Notes', value: (c) => c.notes },
       { header: 'Created', value: (c) => formatDateTime(c.createdAt) },
     ];
@@ -178,6 +201,17 @@ export default function ContactsPage({ createOnMount = false }: { createOnMount?
         description="Everyone you’re talking to: leads, customers and partners."
         actions={
           <>
+            {canEdit && (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setFieldsOpen(true);
+                }}
+              >
+                <Settings2 aria-hidden />
+                Customize fields
+              </Button>
+            )}
             {canCreate && (
               <Button variant="outline" asChild>
                 <Link to={`${paths.import}?target=contacts`}>
@@ -384,6 +418,7 @@ export default function ContactsPage({ createOnMount = false }: { createOnMount?
       />
 
       <ContactSheet state={sheetState} onStateChange={setSheetState} />
+      <ContactFieldsDialog open={fieldsOpen} onOpenChange={setFieldsOpen} />
 
       <ConfirmDialog
         open={pendingDelete !== null}

@@ -38,7 +38,7 @@ export function RouteError() {
               Reload
             </Button>
             <Button asChild>
-              <Link to="/dashboard">Go to dashboard</Link>
+              <Link to="/">Go to home</Link>
             </Button>
           </>
         }

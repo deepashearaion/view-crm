@@ -16,20 +16,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Separator } from '@/components/ui/separator';
 import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet';
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAccess, useUserLookup } from '@/features/auth';
 import { useCompanyLookup } from '@/features/companies';
 import { ContactCallsPanel, ContactFilesPanel, useContactRecordCounts } from '@/features/extras';
+import { ContactQuotesPanel, useQuotes } from '@/features/quotes';
 import type { RecordSheetState } from '@/hooks/use-record-sheet-state';
 import { formatDateTime } from '@/lib/format';
 import { applyProblem, errorMessage } from '@/services';
@@ -46,11 +46,18 @@ import {
   useUpdateContact,
   type CreateLeadResult,
 } from '../hooks/use-contacts';
+import {
+  useContactFields,
+  useContactFieldValues,
+  useSaveContactFieldValues,
+} from '../hooks/use-contact-fields';
+import { useLeadEnquiries } from '../hooks/use-enquiries';
 import { contactFormSchema } from '../schemas';
 import type { Contact, ContactFormOutput, ContactFormValues, LifecycleStage } from '../types';
 
 import { LifecycleStageBadge, OptedOutBadge, TemperatureBadge } from './contact-badges';
 import { ContactForm } from './contact-form';
+import { ContactLeadsPanel } from './contact-leads-panel';
 import { ContactTimeline } from './contact-timeline';
 import { LeadStatusBadge } from './lead-status-badge';
 
@@ -133,7 +140,9 @@ function ContactDetails({ contact, canEdit }: { contact: Contact; canEdit: boole
   const users = useUserLookup();
   const companies = useCompanyLookup();
   const rescore = useRescoreContact();
-  const trip = Object.entries(contact.trip ?? {}).filter(([, value]) => Boolean(value));
+  const { data: customFields = [] } = useContactFields();
+  const { data: fieldValues } = useContactFieldValues();
+  const values = fieldValues?.[contact.id] ?? {};
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap gap-2">
@@ -212,18 +221,18 @@ function ContactDetails({ contact, canEdit }: { contact: Contact; canEdit: boole
           <p className="rounded-lg bg-muted/50 p-3 text-sm whitespace-pre-wrap">{contact.notes}</p>
         </section>
       )}
-      {trip.length > 0 && (
+      {customFields.length > 0 && (
         <section className="space-y-1.5">
-          <h3 className="text-sm font-medium">Trip details</h3>
+          <h3 className="text-sm font-medium">Custom fields</h3>
           <dl className="divide-y rounded-lg border px-3">
-            {trip.map(([key, value]) => (
-              <Detail
-                key={key}
-                label={key.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase())}
-              >
-                {value}
-              </Detail>
-            ))}
+            {customFields.map((field) => {
+              const value = values[field.id];
+              return (
+                <Detail key={field.id} label={field.label}>
+                  {typeof value === 'boolean' ? (value ? 'Yes' : 'No') : value}
+                </Detail>
+              );
+            })}
           </dl>
         </section>
       )}
@@ -257,10 +266,22 @@ function TabCount({ value }: { value: number | undefined }) {
 /** Details, activity timeline, and the contact's files and calls. */
 function ContactViewTabs({ contact, canEdit }: { contact: Contact; canEdit: boolean }) {
   const counts = useContactRecordCounts(contact);
+  const { data: enquiries } = useLeadEnquiries();
+  const { data: quotes } = useQuotes();
+  const leadCount = enquiries?.filter((enquiry) => enquiry.contactId === contact.id).length;
+  const quoteCount = quotes?.filter((quote) => quote.contactId === contact.id).length;
   return (
     <Tabs defaultValue="details" className="gap-4">
       <TabsList className="max-w-full flex-wrap">
         <TabsTrigger value="details">Details</TabsTrigger>
+        <TabsTrigger value="leads" className="gap-1.5">
+          Leads
+          <TabCount value={leadCount} />
+        </TabsTrigger>
+        <TabsTrigger value="quotes" className="gap-1.5">
+          Quotes
+          <TabCount value={quoteCount} />
+        </TabsTrigger>
         <TabsTrigger value="activity">Activity</TabsTrigger>
         <TabsTrigger value="files" className="gap-1.5">
           Files
@@ -273,6 +294,12 @@ function ContactViewTabs({ contact, canEdit }: { contact: Contact; canEdit: bool
       </TabsList>
       <TabsContent value="details">
         <ContactDetails contact={contact} canEdit={canEdit} />
+      </TabsContent>
+      <TabsContent value="leads">
+        <ContactLeadsPanel contactId={contact.id} canEdit={canEdit} />
+      </TabsContent>
+      <TabsContent value="quotes">
+        <ContactQuotesPanel contactId={contact.id} canEdit={canEdit} />
       </TabsContent>
       <TabsContent value="activity">
         <ContactTimeline contactId={contact.id} canEdit={canEdit} />
@@ -303,6 +330,8 @@ export function ContactSheet({ state, onStateChange }: ContactSheetProps) {
   const createLead = useCreateLead();
   const updateContact = useUpdateContact();
   const deleteContacts = useDeleteContacts();
+  const { data: fieldValues } = useContactFieldValues();
+  const saveFieldValues = useSaveContactFieldValues();
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const form = useForm<ContactFormValues, unknown, ContactFormOutput>({
@@ -316,8 +345,9 @@ export function ContactSheet({ state, onStateChange }: ContactSheetProps) {
   // Load the record into the form whenever the sheet switches to editing/creating.
   useEffect(() => {
     if (state.mode === 'create') form.reset(contactToFormValues());
-    if (state.mode === 'edit' && contact) form.reset(contactToFormValues(contact));
-  }, [state.mode, contact, form]);
+    if (state.mode === 'edit' && contact)
+      form.reset(contactToFormValues(contact, fieldValues?.[contact.id]));
+  }, [state.mode, contact, fieldValues, form]);
 
   const close = () => {
     onStateChange({ mode: 'closed' });
@@ -337,11 +367,33 @@ export function ContactSheet({ state, onStateChange }: ContactSheetProps) {
     );
   };
 
+  /** Custom fields aren't part of the contact API: save them separately after the contact. */
+  const saveCustomFields = (contactId: string, values: ContactFormOutput) => {
+    const filled = Object.fromEntries(
+      Object.entries(values.customFields).filter(([, value]) => value !== ''),
+    );
+    const previous = fieldValues?.[contactId] ?? {};
+    // A merged lead keeps its saved values unless the form filled them in.
+    const merged = state.mode === 'create' ? { ...previous, ...filled } : filled;
+    if (Object.keys(merged).length === 0 && Object.keys(previous).length === 0) return;
+    saveFieldValues.mutate(
+      { contactId, values: merged },
+      {
+        onError: (error) => {
+          toast.warning('The contact was saved, but its custom fields couldn’t be.', {
+            description: errorMessage(error),
+          });
+        },
+      },
+    );
+  };
+
   const onSubmit = form.handleSubmit((values) => {
     if (state.mode === 'create') {
       createLead.mutate(formValuesToLead(values), {
         onSuccess: (result) => {
           toastLeadResult(result);
+          saveCustomFields(result.contact.id, values);
           onStateChange({ mode: 'view', id: result.contact.id });
         },
         onError,
@@ -354,6 +406,7 @@ export function ContactSheet({ state, onStateChange }: ContactSheetProps) {
         { id: state.id, body },
         {
           onSuccess: (updated) => {
+            saveCustomFields(updated.id, values);
             toast.success('Contact updated.');
             onStateChange({ mode: 'view', id: updated.id });
           },
@@ -385,16 +438,16 @@ export function ContactSheet({ state, onStateChange }: ContactSheetProps) {
 
   return (
     <>
-      <Sheet
+      <Dialog
         open={state.mode !== 'closed'}
         onOpenChange={(open) => {
           if (!open) close();
         }}
       >
-        <SheetContent className="flex w-full flex-col gap-0 p-0 sm:max-w-xl">
-          <SheetHeader className="border-b p-6 pr-12">
+        <DialogContent className="flex h-[min(88vh,820px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl">
+          <DialogHeader className="border-b px-6 py-5 pr-12">
             <div className="flex flex-wrap items-center gap-2">
-              <SheetTitle className="text-lg">{title}</SheetTitle>
+              <DialogTitle className="text-lg">{title}</DialogTitle>
               {contact && !isEditing && (
                 <>
                   <LeadStatusBadge statusId={contact.leadStatusId} />
@@ -403,7 +456,7 @@ export function ContactSheet({ state, onStateChange }: ContactSheetProps) {
                 </>
               )}
             </div>
-            <SheetDescription>
+            <DialogDescription>
               {state.mode === 'create'
                 ? 'Add a lead. It’s scored, routed and merged with any contact that has the same email or mobile.'
                 : isEditing
@@ -411,8 +464,8 @@ export function ContactSheet({ state, onStateChange }: ContactSheetProps) {
                   : contact
                     ? `Added ${formatDateTime(contact.createdAt)}`
                     : ' '}
-            </SheetDescription>
-          </SheetHeader>
+            </DialogDescription>
+          </DialogHeader>
 
           <ScrollArea className="min-h-0 flex-1">
             <div className="p-6">
@@ -451,8 +504,7 @@ export function ContactSheet({ state, onStateChange }: ContactSheetProps) {
 
           {(isEditing || showViewActions) && (
             <>
-              <Separator />
-              <SheetFooter className="flex-row justify-between gap-2 p-4">
+              <DialogFooter className="m-0 flex-row justify-between gap-2 rounded-b-xl px-6 py-4 sm:justify-between">
                 {isEditing ? (
                   <>
                     <Button
@@ -502,11 +554,11 @@ export function ContactSheet({ state, onStateChange }: ContactSheetProps) {
                     )}
                   </>
                 )}
-              </SheetFooter>
+              </DialogFooter>
             </>
           )}
-        </SheetContent>
-      </Sheet>
+        </DialogContent>
+      </Dialog>
 
       <ConfirmDialog
         open={confirmDelete}

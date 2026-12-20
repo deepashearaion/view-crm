@@ -7,7 +7,7 @@ const companiesPage = (createOnMount: boolean) => () =>
     Component: () => <CompaniesPage createOnMount={createOnMount} />,
   }));
 
-/** Mounted under /dashboard. */
+/** Mounted at the app root (/). */
 export const companiesRoutes: RouteObject[] = [
   {
     path: 'companies',

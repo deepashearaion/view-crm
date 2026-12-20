@@ -7,7 +7,7 @@ const nurturePage = (createOnMount: boolean) => () =>
     Component: () => <NurturePage createOnMount={createOnMount} />,
   }));
 
-/** Mounted under /dashboard. Edit a sequence with ?sequence={id}. */
+/** Mounted at the app root (/). Edit a sequence with ?sequence={id}. */
 export const nurtureRoutes: RouteObject[] = [
   {
     path: 'nurture',

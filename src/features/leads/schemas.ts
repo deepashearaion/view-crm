@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 const PHONE = /^\+?[\d\s()-]{7,20}$/;
 
-/** Capture-lead dialog. POST /api/v1/leads needs first_name plus an email or a mobile. */
+/** Add-new-lead dialog. POST /api/v1/leads needs first_name plus an email or a mobile. */
 export const captureLeadSchema = z
   .object({
     firstName: z.string().trim().min(1, 'First name is required.'),
@@ -15,6 +15,7 @@ export const captureLeadSchema = z
         message: 'Enter a valid mobile number.',
       }),
     destination: z.string().trim(),
+    city: z.string().trim().max(100, 'City can be at most 100 characters.'),
     source: z.string().trim(),
     channel: z.enum(['manual', 'phone', 'email', 'web_form', 'api']),
     message: z.string().trim().max(4000, 'Message can be at most 4000 characters.'),

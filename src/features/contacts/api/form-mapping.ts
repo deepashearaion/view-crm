@@ -1,6 +1,7 @@
 import { COUNTRY_CODES, DEFAULT_LEAD_STATUS_ID } from '../constants';
 import type {
   Contact,
+  ContactFieldValue,
   ContactFormOutput,
   ContactFormValues,
   ContactWriteDto,
@@ -20,7 +21,11 @@ export function splitPhone(value: string): { countryCode: string; digits: string
   return { countryCode: DEFAULT_COUNTRY_CODE, digits: trimmed.replace(/\D/g, '').slice(-10) };
 }
 
-export function contactToFormValues(contact?: Contact, defaultOwnerId = ''): ContactFormValues {
+export function contactToFormValues(
+  contact?: Contact,
+  customFields: Record<string, ContactFieldValue> = {},
+  defaultOwnerId = '',
+): ContactFormValues {
   const mobile = splitPhone(contact?.mobile ?? '');
   const alternate = splitPhone(contact?.alternateMobile ?? '');
   return {
@@ -39,7 +44,7 @@ export function contactToFormValues(contact?: Contact, defaultOwnerId = ''): Con
     destination: contact?.destination ?? '',
     source: contact?.source ?? '',
     notes: contact?.notes ?? '',
-    trip: contact?.trip ?? {},
+    customFields: { ...customFields },
   };
 }
 
@@ -59,7 +64,6 @@ export function formValuesToDto(values: ContactFormOutput): ContactWriteDto {
     destination: values.destination,
     source: values.source,
     notes: values.notes,
-    trip: values.trip,
   };
 }
 
@@ -97,7 +101,6 @@ export function formValuesToLead(values: ContactFormOutput): {
   const statusId = Number(values.leadStatusId);
   // Always set: the leads endpoint leaves lead_status_id empty and the form defaults it.
   if (statusId) followUp.lead_status_id = statusId;
-  if (Object.values(values.trip).some(Boolean)) followUp.trip = values.trip;
 
   return { lead, followUp: Object.keys(followUp).length ? followUp : null };
 }

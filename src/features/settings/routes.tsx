@@ -2,7 +2,7 @@ import type { RouteObject } from 'react-router-dom';
 
 import { crumb } from '@/types';
 
-/** Mounted under /dashboard. Tabs: ?tab=users|roles. */
+/** Mounted at the app root (/). Tabs: ?tab=users|roles. */
 export const settingsRoutes: RouteObject[] = [
   {
     path: 'settings',

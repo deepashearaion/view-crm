@@ -1,11 +1,11 @@
-import { MailCheck } from 'lucide-react';
+import { CircleCheck, MailCheck } from 'lucide-react';
 import type { ComponentProps } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { formatDateTime } from '@/lib/format';
 
-import { INVOICE_STATUSES } from '../constants';
-import type { InvoiceStatus } from '../types';
+import { INVOICE_STATUSES, PAYMENT_STATES } from '../constants';
+import type { InvoiceStatus, PaymentState } from '../types';
 
 const styles: Record<
   InvoiceStatus,
@@ -31,6 +31,22 @@ export function InvoiceSentBadge({ sentAt }: { sentAt: string }) {
     <Badge variant="secondary" title={`Emailed ${formatDateTime(sentAt)}`}>
       <MailCheck aria-hidden data-icon="inline-start" />
       Sent
+    </Badge>
+  );
+}
+
+const paymentStyles: Record<PaymentState, string> = {
+  unpaid: 'border-lead-warm/30 text-lead-warm-muted-foreground',
+  partly_paid: 'border-decision/25 bg-decision-muted text-decision-muted-foreground',
+  paid: 'border-success/30 bg-success/10 text-success',
+};
+
+/** Paid / Part paid / Unpaid, for issued invoices. */
+export function PaymentStatusBadge({ state }: { state: PaymentState }) {
+  return (
+    <Badge variant="outline" className={paymentStyles[state]}>
+      {state === 'paid' && <CircleCheck aria-hidden data-icon="inline-start" />}
+      {PAYMENT_STATES[state]}
     </Badge>
   );
 }

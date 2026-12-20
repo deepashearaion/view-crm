@@ -4,40 +4,47 @@ export const paths = {
   forgotPassword: '/forgot-password',
   resetPassword: '/reset-password',
 
-  dashboard: '/dashboard',
-  home: '/dashboard/home',
+  /** The app root: opens Home. */
+  dashboard: '/',
+  home: '/home',
 
   // Leads stage
-  leads: '/dashboard/leads',
-  contacts: '/dashboard/contacts',
-  contactsNew: '/dashboard/contacts/new',
-  companies: '/dashboard/companies',
-  companiesNew: '/dashboard/companies/new',
-  import: '/dashboard/import',
+  leads: '/leads',
+  contacts: '/contacts',
+  contactsNew: '/contacts/new',
+  companies: '/companies',
+  companiesNew: '/companies/new',
+  import: '/import',
 
   // Nurture stage
-  nurture: '/dashboard/nurture',
+  nurture: '/nurture',
 
   // Deals stage
-  deals: '/dashboard/deals',
-  tasks: '/dashboard/tasks',
-  quotations: '/dashboard/quotations',
+  deals: '/deals',
+  tasks: '/tasks',
+  quotations: '/quotations',
+  quotationsNew: '/quotations/new',
 
   // Onboarding stage
-  onboarding: '/dashboard/onboarding',
-  invoices: '/dashboard/invoices',
-  products: '/dashboard/products',
+  onboarding: '/onboarding',
+  invoices: '/invoices',
+  products: '/products',
 
   // Reports stage
-  reports: '/dashboard/reports',
+  reports: '/reports',
+
+  // Hubs from the CRM design
+  talk: '/talk',
+  money: '/money',
+  ask: '/ask',
 
   // Workspace extras
-  attendance: '/dashboard/attendance',
-  files: '/dashboard/files',
-  callRecordings: '/dashboard/call-recordings',
+  attendance: '/attendance',
+  files: '/files',
+  callRecordings: '/call-recordings',
 
-  automation: '/dashboard/automation',
-  settings: '/dashboard/settings',
+  automation: '/automation',
+  settings: '/settings',
 } as const;
 
 export type AppPath = (typeof paths)[keyof typeof paths];

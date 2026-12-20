@@ -2,7 +2,7 @@ import type { RouteObject } from 'react-router-dom';
 
 import { crumb } from '@/types';
 
-/** Mounted under /dashboard. `?target=contacts|companies` selects what to import. */
+/** Mounted at the app root (/). `?target=contacts|companies` selects what to import. */
 export const importRoutes: RouteObject[] = [
   {
     path: 'import',

@@ -35,7 +35,6 @@ export function toContact(dto: ContactDto): Contact {
     notes: dto.notes || '',
     createdAt: dto.created_at,
     updatedAt: dto.updated_at || dto.created_at,
-    trip: dto.trip,
     lifecycleStage: dto.lifecycle_stage ?? 'lead',
     score: score?.score ?? null,
     temperature: score?.temperature ?? null,

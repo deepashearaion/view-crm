@@ -109,3 +109,20 @@ export const cancelInvoiceSchema = z.object({
     .min(3, 'Give a short reason, e.g. “Raised in error”.')
     .max(500, 'Keep it under 500 characters.'),
 });
+
+/** Mark as paid / record a part payment. `maxPaise` is what is still owed. */
+export const recordPaymentSchema = z.object({
+  amount: z
+    .string()
+    .trim()
+    .refine((value) => /^\d+(\.\d{1,2})?$/.test(value) && Number(value) > 0, {
+      message: 'Enter the amount received in rupees, e.g. 1500 or 1500.50.',
+    }),
+  method: z.enum(['cash', 'upi', 'bank_transfer', 'cheque', 'card', 'other'], {
+    message: 'Pick how they paid.',
+  }),
+  reference: z.string().trim().max(100, 'Keep it under 100 characters.'),
+  /** YYYY-MM-DD. */
+  paidOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Pick the date the money came in.'),
+  note: z.string().trim().max(500, 'Keep it under 500 characters.'),
+});

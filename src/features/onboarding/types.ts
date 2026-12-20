@@ -1,7 +1,12 @@
 import type { z } from 'zod';
 
-import type { INVOICE_STATUSES } from './constants';
-import type { billingProfileFormSchema, invoiceFormSchema, invoiceLineSchema } from './schemas';
+import type { INVOICE_STATUSES, PAYMENT_METHODS } from './constants';
+import type {
+  billingProfileFormSchema,
+  invoiceFormSchema,
+  invoiceLineSchema,
+  recordPaymentSchema,
+} from './schemas';
 
 export type InvoiceStatus = (typeof INVOICE_STATUSES)[number]['value'];
 
@@ -202,3 +207,64 @@ export type InvoiceFormOutput = z.output<typeof invoiceFormSchema>;
 export type InvoiceLineFormValues = z.input<typeof invoiceLineSchema>;
 export type BillingProfileFormValues = z.input<typeof billingProfileFormSchema>;
 export type BillingProfileFormOutput = z.output<typeof billingProfileFormSchema>;
+
+// ---- Payments ----
+
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number]['value'];
+
+/** GET /api/invoice-payments item: money received against an issued invoice. */
+export interface InvoicePaymentDto {
+  id: number;
+  invoice_id: number;
+  amount_paise: number;
+  method: PaymentMethod;
+  /** UPI transaction id, cheque number, bank UTR, …; empty for cash. */
+  reference: string;
+  /** YYYY-MM-DD, the day the money came in. */
+  paid_on: string;
+  note: string;
+  recorded_by: number | null;
+  created_at: string;
+}
+
+/** POST /api/invoice-payments body. */
+export interface InvoicePaymentCreateDto {
+  invoice_id: number;
+  amount_paise: number;
+  method: PaymentMethod;
+  reference: string;
+  paid_on: string;
+  note: string;
+}
+
+export interface InvoicePayment {
+  id: string;
+  invoiceId: string;
+  amountPaise: number;
+  method: PaymentMethod;
+  reference: string;
+  paidOn: string;
+  note: string;
+  recordedBy: string | null;
+  createdAt: string;
+}
+
+/** unpaid → partly_paid → paid, from the payments recorded against an invoice. */
+export type PaymentState = 'unpaid' | 'partly_paid' | 'paid';
+
+export interface InvoiceBalance {
+  /** Payments recorded against the invoice. */
+  paidPaise: number;
+  /** Advance taken before the invoice, against its quote or lead. */
+  advancePaise: number;
+  /** What is still owed; 0 for drafts, cancelled and settled invoices. */
+  balancePaise: number;
+  paymentState: PaymentState;
+  /** Latest payment date (YYYY-MM-DD), if any. */
+  lastPaidOn: string | null;
+}
+
+export type InvoiceWithBalance = Invoice & InvoiceBalance;
+
+export type RecordPaymentFormValues = z.input<typeof recordPaymentSchema>;
+export type RecordPaymentFormOutput = z.output<typeof recordPaymentSchema>;

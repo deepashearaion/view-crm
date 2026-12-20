@@ -8,6 +8,27 @@ export const INVOICE_STATUSES = [
   { value: 'cancelled', label: 'Cancelled' },
 ] as const;
 
+/** How the customer paid. `reference` is what to ask for; cash needs none. */
+export const PAYMENT_METHODS = [
+  { value: 'cash', label: 'Cash', reference: '' },
+  { value: 'upi', label: 'UPI', reference: 'UPI transaction ID' },
+  { value: 'bank_transfer', label: 'Bank transfer', reference: 'UTR / reference number' },
+  { value: 'cheque', label: 'Cheque', reference: 'Cheque number' },
+  { value: 'card', label: 'Card', reference: 'Approval code or last 4 digits' },
+  { value: 'other', label: 'Other', reference: 'Reference' },
+] as const;
+
+/** 'upi' → 'UPI'. */
+export function paymentMethodLabel(method: string): string {
+  return PAYMENT_METHODS.find((entry) => entry.value === method)?.label ?? method;
+}
+
+export const PAYMENT_STATES = {
+  unpaid: 'Unpaid',
+  partly_paid: 'Part paid',
+  paid: 'Paid',
+} as const;
+
 export const BILLING_PROFILE_DEFAULTS = {
   invoicePrefix: 'INV',
   defaultGstRateBp: 1800,
@@ -106,6 +127,11 @@ export const billingProfileKeys = {
   all: ['billing-profile'] as const,
 };
 
+export const paymentKeys = {
+  all: ['invoice-payments'] as const,
+  list: () => [...paymentKeys.all, 'list'] as const,
+};
+
 export const invoiceKeys = {
   /** Invalidated by the deals feature after a deal is won. */
   all: ['invoices'] as const,
@@ -114,7 +140,7 @@ export const invoiceKeys = {
   detail: (id: string) => [...invoiceKeys.all, 'detail', id] as const,
 };
 
-/** App URLs for this feature (all under /dashboard). */
+/** App URLs for this feature. */
 export const invoicePaths = {
   list: paths.invoices,
   create: `${paths.invoices}/new`,
@@ -127,4 +153,6 @@ export const invoicePaths = {
     `${paths.invoices}/settings?fix=${encodeURIComponent(fields.join(','))}`,
   /** New invoice prefilled from a deal. */
   createForDeal: (dealId: string) => `${paths.invoices}/new?deal=${encodeURIComponent(dealId)}`,
+  /** New invoice prefilled from an accepted quote (contact, lines, notes). */
+  createForQuote: (quoteId: string) => `${paths.invoices}/new?quote=${encodeURIComponent(quoteId)}`,
 };

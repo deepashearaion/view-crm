@@ -10,14 +10,16 @@ import { formatDate, formatPaise } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 import type { InvoiceActions } from '../hooks/use-invoice-actions';
-import type { Invoice } from '../types';
-import { InvoiceSentBadge, InvoiceStatusBadge } from './invoice-status-badge';
+import type { Invoice, InvoiceBalance } from '../types';
+import { InvoiceSentBadge, InvoiceStatusBadge, PaymentStatusBadge } from './invoice-status-badge';
 
 const dash = <span className="text-muted-foreground">—</span>;
 
 interface ColumnOptions {
   contactName: (id: string | null) => string | undefined;
   dealTitle: (id: string | null) => string | undefined;
+  /** Paid amount and balance; undefined while payments load. */
+  balance: (invoice: Invoice) => InvoiceBalance | undefined;
   /** invoices.edit: edit / issue drafts, send issued invoices. */
   canEdit: boolean;
   /** invoices.delete: delete drafts. */
@@ -33,6 +35,7 @@ interface ColumnOptions {
 export function getInvoiceColumns({
   contactName,
   dealTitle,
+  balance,
   canEdit,
   canDelete,
   canCancel,
@@ -106,7 +109,8 @@ export function getInvoiceColumns({
       cell: ({ row }) => {
         const { dueDate, status } = row.original;
         if (!dueDate) return dash;
-        const overdue = status === 'issued' && dueDate < today;
+        const overdue =
+          status === 'issued' && dueDate < today && balance(row.original)?.paymentState !== 'paid';
         return (
           <span className={cn(overdue && 'font-medium text-destructive')}>
             {formatDate(dueDate)}
@@ -138,12 +142,18 @@ export function getInvoiceColumns({
       meta: { label: 'Status' },
       enableSorting: false,
       header: 'Status',
-      cell: ({ row }) => (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <InvoiceStatusBadge status={row.original.status} />
-          {row.original.sentAt && <InvoiceSentBadge sentAt={row.original.sentAt} />}
-        </div>
-      ),
+      cell: ({ row }) => {
+        const paid = row.original.status === 'issued' ? balance(row.original) : undefined;
+        return (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <InvoiceStatusBadge status={row.original.status} />
+            {paid && paid.paymentState !== 'unpaid' && (
+              <PaymentStatusBadge state={paid.paymentState} />
+            )}
+            {row.original.sentAt && <InvoiceSentBadge sentAt={row.original.sentAt} />}
+          </div>
+        );
+      },
     },
     {
       id: 'actions',

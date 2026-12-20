@@ -2,7 +2,7 @@ import type { RouteObject } from 'react-router-dom';
 
 import { crumb } from '@/types';
 
-/** Workspace extras, mounted under /dashboard. */
+/** Workspace extras, mounted at the app root (/). */
 export const extrasRoutes: RouteObject[] = [
   {
     path: 'attendance',

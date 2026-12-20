@@ -2,7 +2,7 @@ import type { RouteObject } from 'react-router-dom';
 
 import { crumb } from '@/types';
 
-/** Mounted under /dashboard. */
+/** Mounted at the app root (/). */
 export const reportsRoutes: RouteObject[] = [
   {
     path: 'reports',

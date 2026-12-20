@@ -30,7 +30,7 @@ export function CommandMenu() {
   const setOpen = useUiStore((state) => state.setCommandOpen);
   const navigate = useNavigate();
   const { resolvedTheme, setTheme } = useTheme();
-  const { groups: navGroups, settings: settingsNav } = useVisibleNav();
+  const navGroups = useVisibleNav();
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -84,7 +84,7 @@ export function CommandMenu() {
             Switch to {resolvedTheme === 'dark' ? 'light' : 'dark'} theme
           </CommandItem>
         </CommandGroup>
-        {[...navGroups, { label: 'Settings', items: settingsNav }].map((group) => (
+        {navGroups.map((group) => (
           <div key={group.label}>
             <CommandSeparator />
             <CommandGroup heading={group.label}>

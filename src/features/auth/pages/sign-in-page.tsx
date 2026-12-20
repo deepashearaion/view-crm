@@ -16,9 +16,13 @@ import { useSignIn } from '../hooks/use-auth-mutations';
 import { signInSchema } from '../schemas';
 import type { SignInValues } from '../types';
 
-/** Only allow in-app redirects to avoid open-redirects via ?redirect=. */
+/** Only allow in-app paths (`/contacts`, not `//evil.com`) to avoid open redirects via ?redirect=. */
 function safeRedirect(value: string | null): string {
-  return value?.startsWith('/dashboard') ? value : paths.dashboard;
+  if (!value || !value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\'))
+    return paths.dashboard;
+  // Old links kept the /dashboard prefix.
+  if (value === '/dashboard' || value.startsWith('/dashboard/')) return value.slice(10) || '/';
+  return value;
 }
 
 export default function SignInPage() {

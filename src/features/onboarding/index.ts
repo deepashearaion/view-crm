@@ -14,6 +14,13 @@ export type {
   InvoiceLineInputDto,
   InvoicePatchDto,
   InvoiceStatus,
+  InvoiceBalance,
+  InvoicePayment,
+  InvoicePaymentCreateDto,
+  InvoicePaymentDto,
+  InvoiceWithBalance,
+  PaymentMethod,
+  PaymentState,
 } from './types';
 export {
   BILLING_PROFILE_DEFAULTS,
@@ -28,7 +35,13 @@ export {
   incompleteFieldLabel,
   invoiceKeys,
   invoicePaths,
+  PAYMENT_METHODS,
+  PAYMENT_STATES,
+  paymentKeys,
+  paymentMethodLabel,
 } from './constants';
+export { invoiceBalance, paymentsByInvoice, withBalances } from './balance';
+export { useDeletePayment, usePayments, useRecordPayment } from './hooks/use-payments';
 export { fetchBillingProfile, updateBillingProfile } from './api/billing-profile';
 export {
   cancelInvoice,
@@ -59,4 +72,11 @@ export {
   useUpdateInvoice,
 } from './hooks/use-invoices';
 export { invoiceErrorMessage } from './api/errors';
-export { InvoiceSentBadge, InvoiceStatusBadge } from './components/invoice-status-badge';
+export {
+  InvoiceSentBadge,
+  InvoiceStatusBadge,
+  PaymentStatusBadge,
+} from './components/invoice-status-badge';
+export { CataloguePicker } from './components/catalogue-picker';
+export { RecordCombobox, type ComboboxItem } from './components/record-combobox';
+export { RecordPaymentDialog } from './components/record-payment-dialog';

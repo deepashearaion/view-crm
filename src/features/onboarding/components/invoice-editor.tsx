@@ -24,6 +24,13 @@ import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui
 import { useContacts, type Contact } from '@/features/contacts';
 import { useDeals, type Deal } from '@/features/deals';
 import type { Product } from '@/features/products';
+import {
+  lineTaxable,
+  linesWithOverallDiscount,
+  useQuotes,
+  type Quote,
+  type QuoteLine,
+} from '@/features/quotes';
 import { bpToPercent, formatPaise, rupeesToPaise } from '@/lib/format';
 import { fieldReasonMessage, isHttpError } from '@/services';
 
@@ -98,6 +105,63 @@ function dealLine(deal: Deal, profile?: BillingProfile): InvoiceLineFormValues {
   };
 }
 
+/** Nearest GST slab, in basis points, for a quote's tax percent. */
+function gstSlab(taxPercent: number): number {
+  const bp = Math.round(taxPercent * 100);
+  return GST_RATES_BP.reduce<number>(
+    (best, slab) => (Math.abs(slab - bp) < Math.abs(best - bp) ? slab : best),
+    GST_RATES_BP[0],
+  );
+}
+
+const rupeesText = (rupees: number) => rupeesInput(rupeesToPaise(rupees));
+
+/**
+ * A quote line as an invoice line. Quote prices are before GST, with an optional discount;
+ * invoices take a whole-number quantity and a net unit price, so the discount is folded into
+ * the price, and a fractional quantity becomes one line of the full amount. `label` is the line's
+ * own discount for the description; `line` may also carry the quote's overall discount.
+ */
+function quoteLine(
+  line: QuoteLine,
+  profile?: BillingProfile,
+  label = line.discountPercent,
+): InvoiceLineFormValues {
+  const base = { ...emptyLine(profile), gstRateBp: String(gstSlab(line.taxPercent)) };
+  const discount = label > 0 ? ` (${String(label)}% off)` : '';
+  if (Number.isInteger(line.quantity)) {
+    return {
+      ...base,
+      description: `${line.description}${discount}`.slice(0, 500),
+      quantity: String(line.quantity),
+      unitPrice: rupeesText(line.unitPrice * (1 - line.discountPercent / 100)),
+    };
+  }
+  return {
+    ...base,
+    description:
+      `${line.description} (${String(line.quantity)} × ${formatPaise(rupeesToPaise(line.unitPrice))})${discount}`.slice(
+        0,
+        500,
+      ),
+    quantity: '1',
+    unitPrice: rupeesText(lineTaxable(line)),
+  };
+}
+
+/** Notes carried over from a quote, with its number so the customer can match them. */
+function quoteNotes(quote: Quote): string {
+  const { type, value } = quote.overallDiscount;
+  const overall =
+    value > 0
+      ? `Includes an overall discount of ${type === 'percent' ? `${String(value)}%` : formatPaise(rupeesToPaise(value))}.`
+      : '';
+  return [`As per quotation ${quote.number}.`, overall, quote.notes]
+    .filter(Boolean)
+    .join('\n')
+    .slice(0, 2000);
+}
+
 /** True when the profile lacks something issuing requires. */
 function profileIncomplete(profile: BillingProfile | undefined) {
   return !profile?.legalName || !profile.gstin || !profile.stateCode || !profile.address;
@@ -109,9 +173,10 @@ interface InvoiceEditorProps {
   profile?: BillingProfile;
   /** True once the billing profile query has settled (loaded or failed). */
   profileReady: boolean;
-  /** Prefill for new invoices (?deal= / ?contact=). */
+  /** Prefill for new invoices (?deal= / ?contact= / ?quote=). */
   initialDealId?: string;
   initialContactId?: string;
+  initialQuoteId?: string;
   /** Comma-separated API field names to highlight (from a 422 invoice_incomplete). */
   fix?: string;
   onCreated: (invoice: Invoice) => void;
@@ -129,6 +194,7 @@ export function InvoiceEditor({
   profileReady,
   initialDealId,
   initialContactId,
+  initialQuoteId,
   fix = '',
   onCreated,
   onSaved,
@@ -139,6 +205,10 @@ export function InvoiceEditor({
   const isCreate = !invoice;
   const contactsQuery = useContacts();
   const dealsQuery = useDeals();
+  const quotesQuery = useQuotes({ enabled: Boolean(initialQuoteId) });
+  const sourceQuote = initialQuoteId
+    ? quotesQuery.data?.find((item) => item.id === initialQuoteId)
+    : undefined;
   const contacts = useMemo(() => contactsQuery.data ?? [], [contactsQuery.data]);
   const deals = useMemo(() => dealsQuery.data ?? [], [dealsQuery.data]);
   const createInvoice = useCreateInvoice();
@@ -161,25 +231,47 @@ export function InvoiceEditor({
     if (invoice) form.reset(invoiceToFormValues(invoice));
   }, [invoice, form]);
 
-  // Creating: start from the billing profile defaults and the ?deal= / ?contact= prefill, once.
+  // Creating: start from the billing profile defaults and the ?deal= / ?contact= / ?quote=
+  // prefill, once.
   const initialized = useRef(false);
   const prefillReady =
     profileReady &&
     (!initialDealId || !dealsQuery.isPending) &&
-    (!initialContactId || !contactsQuery.isPending);
+    (!initialQuoteId || !quotesQuery.isPending) &&
+    (!(initialContactId || initialQuoteId) || !contactsQuery.isPending);
   useEffect(() => {
     if (!isCreate || initialized.current || !prefillReady) return;
     initialized.current = true;
     const values = invoiceToFormValues(undefined, profile);
     const deal = initialDealId ? deals.find((item) => item.id === initialDealId) : undefined;
-    const contactKey = deal?.contactId ?? initialContactId;
+    const contactKey = deal?.contactId ?? sourceQuote?.contactId ?? initialContactId;
     const contact = contactKey ? contacts.find((item) => item.id === contactKey) : undefined;
     form.reset({
       ...values,
       ...(contact && { contactId: contact.id, ...contactBillTo(contact) }),
       ...(deal && { dealId: deal.id, lines: [dealLine(deal, profile)] }),
+      ...(sourceQuote &&
+        sourceQuote.lines.length > 0 && {
+          // Quote prices are before GST.
+          pricesIncludeGst: false,
+          // The overall discount is spread over the lines, so the total matches the quote.
+          lines: linesWithOverallDiscount(sourceQuote.lines, sourceQuote.overallDiscount).map(
+            (line, index) => quoteLine(line, profile, sourceQuote.lines[index]?.discountPercent),
+          ),
+          notes: quoteNotes(sourceQuote),
+        }),
     });
-  }, [isCreate, prefillReady, profile, deals, contacts, initialDealId, initialContactId, form]);
+  }, [
+    isCreate,
+    prefillReady,
+    profile,
+    deals,
+    contacts,
+    sourceQuote,
+    initialDealId,
+    initialContactId,
+    form,
+  ]);
 
   // Highlight what a failed issue said was missing.
   const fixFields = useMemo(() => fix.split(',').filter(Boolean), [fix]);
@@ -395,6 +487,31 @@ export function InvoiceEditor({
         <InlineAlert>
           {invoiceErrorMessage(mutation.error, 'Couldn’t save the invoice.')}
         </InlineAlert>
+      )}
+      {isCreate && sourceQuote && (
+        <InlineAlert tone="info">
+          {sourceQuote.invoiceId ? (
+            <>
+              {sourceQuote.number} already has an invoice.{' '}
+              <Link
+                to={invoicePaths.detail(sourceQuote.invoiceId)}
+                className="font-medium underline underline-offset-4"
+              >
+                Open it
+              </Link>{' '}
+              instead of raising a second one.
+            </>
+          ) : (
+            <>
+              Filled in from quote {sourceQuote.number} (
+              {formatPaise(rupeesToPaise(sourceQuote.total))} with GST). Check the details, save the
+              draft, then issue it. Once issued, it shows in Money → To collect.
+            </>
+          )}
+        </InlineAlert>
+      )}
+      {isCreate && initialQuoteId && !quotesQuery.isPending && !sourceQuote && (
+        <InlineAlert>The quote to invoice wasn’t found, so nothing was filled in.</InlineAlert>
       )}
       {fixFields.length > 0 && (
         <InlineAlert tone="info">

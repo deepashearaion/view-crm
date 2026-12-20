@@ -6,12 +6,12 @@ const BASE = '/api/v1/notifications';
 
 /**
  * Maps a backend `link` (a frontend path such as `/contacts/12` or `/tasks/34`) to the
- * in-app route, which lives under /dashboard.
+ * in-app route. Routes sit at the root; an old `/dashboard` prefix is dropped.
  */
 export function notificationHref(link: string): string | undefined {
-  if (!link.startsWith('/')) return undefined;
-  if (link === '/dashboard' || link.startsWith('/dashboard/')) return link;
-  return `/dashboard${link}`;
+  if (!link.startsWith('/') || link.startsWith('//')) return undefined;
+  if (link === '/dashboard' || link.startsWith('/dashboard/')) return link.slice(10) || '/';
+  return link;
 }
 
 export function toNotification(dto: NotificationDto): AppNotification {

@@ -2,7 +2,7 @@ import type { RouteObject } from 'react-router-dom';
 
 import { crumb } from '@/types';
 
-/** Mounted under /dashboard. The active tab is the `?tab=` search param. */
+/** Mounted at the app root (/). The active tab is the `?tab=` search param. */
 export const automationRoutes: RouteObject[] = [
   {
     path: 'automation',

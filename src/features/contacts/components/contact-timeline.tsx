@@ -31,7 +31,7 @@ import { toast } from 'sonner';
 
 import { EmptyState } from '@/components/feedback/empty-state';
 import { InlineAlert } from '@/components/feedback/inline-alert';
-import { FormInput } from '@/components/form/form-input';
+import { FormDateTimePicker } from '@/components/form/form-date-time-picker';
 import { FormSelect, type SelectOption } from '@/components/form/form-select';
 import { FormTextarea } from '@/components/form/form-textarea';
 import { Button } from '@/components/ui/button';
@@ -41,6 +41,7 @@ import { useUserLookup } from '@/features/auth';
 import { formatDateTime, formatRelativeTime } from '@/lib/format';
 import { applyProblem, errorMessage } from '@/services';
 
+import { CALL_TEXT_SOURCES, callTextSourceOf, toActivityRequest } from '../activity-log';
 import { useContactTimeline, useLogActivity } from '../hooks/use-contacts';
 import { activityFormSchema } from '../schemas';
 import type {
@@ -49,7 +50,6 @@ import type {
   ActivityFormOutput,
   ActivityFormValues,
   ActivityKind,
-  ActivityRequest,
 } from '../types';
 
 const KIND_ICONS: Record<ActivityKind, LucideIcon> = {
@@ -110,6 +110,8 @@ function ActivityItem({ activity }: { activity: Activity }) {
   ].filter(Boolean);
   const summary =
     activity.summary || KIND_LABELS[activity.kind] || activity.kind.replace(/_/g, ' ');
+  // Notes, calls and texts logged by hand show their notes straight away.
+  const inline = activity.kind === 'note' || activity.kind === 'call' || activity.kind === 'email';
 
   return (
     <li className="relative flex gap-3 pb-5 last:pb-0">
@@ -132,7 +134,10 @@ function ActivityItem({ activity }: { activity: Activity }) {
           </time>
         </div>
         {meta.length > 0 && <p className="text-xs text-muted-foreground">{meta.join(' · ')}</p>}
-        {activity.body && (
+        {activity.body && inline && (
+          <p className="mt-1 text-sm whitespace-pre-wrap text-foreground/90">{activity.body}</p>
+        )}
+        {activity.body && !inline && (
           <>
             <CollapsibleTrigger asChild>
               <Button variant="link" size="sm" className="h-auto px-0 text-xs">
@@ -157,33 +162,36 @@ function ActivityItem({ activity }: { activity: Activity }) {
 
 const kindOptions: SelectOption[] = [
   { value: 'note', label: 'Note' },
-  { value: 'call', label: 'Call' },
-  { value: 'email', label: 'Email' },
+  { value: 'call_text', label: 'Call / Text' },
 ];
-const directionOptions: SelectOption[] = [
-  { value: 'outbound', label: 'Outbound' },
-  { value: 'inbound', label: 'Inbound' },
-];
+const sourceOptions: SelectOption[] = CALL_TEXT_SOURCES.map(({ value, label }) => ({
+  value,
+  label,
+}));
 
-const EMPTY_ACTIVITY: ActivityFormValues = {
-  kind: 'note',
-  direction: '',
-  summary: '',
-  body: '',
-};
+const emptyActivity = (kind: ActivityFormValues['kind']): ActivityFormValues => ({
+  kind,
+  occurredAt: new Date(),
+  // Ignored for notes; set so switching to Call / Text starts on Call.
+  source: 'call',
+  notes: '',
+});
 
-function toActivityRequest(values: ActivityFormOutput): ActivityRequest {
-  const body: ActivityRequest = { kind: values.kind, body: values.body };
-  if (values.summary) body.summary = values.summary;
-  if (values.kind !== 'note' && values.direction) body.direction = values.direction;
-  return body;
-}
-
-function LogActivityForm({ contactId }: { contactId: string }) {
+/**
+ * Log a note (just the notes) or a call / text (when, how and notes). `fixedKind` hides the type
+ * choice, for the Call / Text tab.
+ */
+function LogActivityForm({
+  contactId,
+  fixedKind,
+}: {
+  contactId: string;
+  fixedKind?: ActivityFormValues['kind'];
+}) {
   const logActivity = useLogActivity();
   const form = useForm<ActivityFormValues, unknown, ActivityFormOutput>({
     resolver: zodResolver(activityFormSchema),
-    defaultValues: EMPTY_ACTIVITY,
+    defaultValues: emptyActivity(fixedKind ?? 'note'),
   });
   const kind = useWatch({ control: form.control, name: 'kind' });
 
@@ -192,12 +200,13 @@ function LogActivityForm({ contactId }: { contactId: string }) {
       { id: contactId, body: toActivityRequest(values) },
       {
         onSuccess: () => {
-          toast.success(`${KIND_LABELS[values.kind] ?? 'Activity'} logged.`);
-          form.reset({ ...EMPTY_ACTIVITY, kind: values.kind });
+          toast.success(values.kind === 'note' ? 'Note added.' : 'Call / text logged.');
+          form.reset({ ...emptyActivity(values.kind), source: values.source });
         },
         onError: (error) => {
           applyProblem(error, (field, fieldError) => {
-            form.setError(field as FieldPath<ActivityFormValues>, fieldError);
+            const name = field === 'body' ? 'notes' : field;
+            form.setError(name as FieldPath<ActivityFormValues>, fieldError);
           });
         },
       },
@@ -209,48 +218,65 @@ function LogActivityForm({ contactId }: { contactId: string }) {
       onSubmit={(event) => void onSubmit(event)}
       noValidate
       className="space-y-3 rounded-lg border p-3"
-      aria-label="Log activity"
+      aria-label={kind === 'note' ? 'Add a note' : 'Log a call or text'}
     >
       {logActivity.isError && (
         <InlineAlert>{errorMessage(logActivity.error, 'Couldn’t log the activity.')}</InlineAlert>
       )}
-      <div className="grid gap-3 sm:grid-cols-2">
+      {!fixedKind && (
         <FormSelect control={form.control} name="kind" label="Type" options={kindOptions} />
-        {kind !== 'note' && (
-          <FormSelect
-            control={form.control}
-            name="direction"
-            label="Direction"
-            options={directionOptions}
-            allowEmpty
-          />
-        )}
-      </div>
-      <FormInput
+      )}
+      {kind === 'call_text' && (
+        <div className="grid gap-3 sm:grid-cols-[1fr_12rem]">
+          <FormDateTimePicker control={form.control} name="occurredAt" label="Date and time" />
+          <FormSelect control={form.control} name="source" label="Source" options={sourceOptions} />
+        </div>
+      )}
+      <FormTextarea
         control={form.control}
-        name="summary"
-        label="Summary"
-        placeholder={kind === 'call' ? 'e.g. Discussed Goa itinerary' : 'One line'}
-        autoComplete="off"
+        name="notes"
+        label="Notes"
+        rows={3}
+        placeholder={kind === 'note' ? 'Write a note…' : 'What was said, what happens next…'}
       />
-      <FormTextarea control={form.control} name="body" label="Details" rows={3} />
       <div className="flex justify-end">
         <Button type="submit" size="sm" disabled={logActivity.isPending}>
-          {logActivity.isPending ? 'Saving…' : `Log ${kind}`}
+          {logActivity.isPending ? 'Saving…' : kind === 'note' ? 'Add note' : 'Log call / text'}
         </Button>
       </div>
     </form>
   );
 }
 
-/** Activity timeline for a contact with "Load more" and (for editors) a log form. */
-export function ContactTimeline({ contactId, canEdit }: { contactId: string; canEdit: boolean }) {
+/**
+ * Activity timeline for a contact with "Load more" and (for editors) a log form. `view`
+ * `call_text` shows only calls and texts, with a form for logging one.
+ */
+export function ContactTimeline({
+  contactId,
+  canEdit,
+  view = 'all',
+}: {
+  contactId: string;
+  canEdit: boolean;
+  view?: 'all' | 'call_text';
+}) {
   const timeline = useContactTimeline(contactId);
-  const activities = timeline.data?.pages.flat() ?? [];
+  const all = timeline.data?.pages.flat() ?? [];
+  const activities =
+    view === 'call_text' ? all.filter((activity) => callTextSourceOf(activity) !== null) : all;
 
   return (
-    <section className="space-y-4" aria-label="Activity">
-      {canEdit && <LogActivityForm contactId={contactId} />}
+    <section
+      className="space-y-4"
+      aria-label={view === 'call_text' ? 'Calls and texts' : 'Activity'}
+    >
+      {canEdit && (
+        <LogActivityForm
+          contactId={contactId}
+          fixedKind={view === 'call_text' ? 'call_text' : undefined}
+        />
+      )}
       {timeline.isPending ? (
         <div className="space-y-3">
           {Array.from({ length: 4 }, (_, index) => (
@@ -269,11 +295,15 @@ export function ContactTimeline({ contactId, canEdit }: { contactId: string; can
             Retry
           </Button>
         </InlineAlert>
-      ) : activities.length === 0 ? (
+      ) : activities.length === 0 && !timeline.hasNextPage ? (
         <EmptyState
           icon={History}
-          title="No activity yet"
-          description="Calls, emails, notes and lead events will show up here."
+          title={view === 'call_text' ? 'No calls or texts yet' : 'No activity yet'}
+          description={
+            view === 'call_text'
+              ? 'Calls, WhatsApp, SMS and emails with this person will show up here.'
+              : 'Calls, texts, notes and lead events will show up here.'
+          }
           className="border-none py-6"
         />
       ) : (

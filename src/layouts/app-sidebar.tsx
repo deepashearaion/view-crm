@@ -7,20 +7,22 @@ import {
   SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
-  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
   SidebarRail,
   useSidebar,
 } from '@/components/ui/sidebar';
 import { cn } from '@/lib/utils';
-import { isItemActive, type NavItem } from '@/routes/nav';
+import { isGroupActive, isItemActive, type NavGroup, type NavItem } from '@/routes/nav';
 import { paths } from '@/routes/paths';
 
-import { RailItems, RailNav } from './sidebar-rail-nav';
+import { RailNav } from './sidebar-rail-nav';
 import { useVisibleNav } from './use-visible-nav';
 
 const legend = [
@@ -37,25 +39,70 @@ const badgeTone = {
 
 const badgeLabel = { ai: 'AI', human: 'Rep', decision: 'Gate' } as const;
 
-function NavLinkItem({ item, pathname }: { item: NavItem; pathname: string }) {
-  const isActive = isItemActive(item, pathname);
+function WorkflowTag({ item, className }: { item: NavItem; className?: string }) {
+  if (!item.workflow) return null;
+  return (
+    <span
+      className={cn(
+        'ml-auto h-4.5 shrink-0 rounded-full px-1.5 text-[0.65rem] leading-4.5 font-semibold',
+        badgeTone[item.workflow],
+        className,
+      )}
+    >
+      {badgeLabel[item.workflow]}
+    </span>
+  );
+}
+
+/**
+ * A top-level entry. Its related pages show underneath while you are in that section, so the
+ * menu stays at ten lines the rest of the time.
+ */
+function NavEntry({ group, pathname }: { group: NavGroup; pathname: string }) {
+  const [main, ...related] = group.items;
+  if (!main) return null;
+  const sectionActive = isGroupActive(group, pathname);
+  const mainActive = isItemActive(main, pathname);
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton asChild isActive={isActive} tooltip={item.title} className="h-7.5">
-        <Link to={item.to} aria-current={isActive ? 'page' : undefined}>
-          <item.icon aria-hidden />
-          <span>{item.title}</span>
+      <SidebarMenuButton
+        asChild
+        isActive={mainActive || (sectionActive && related.length === 0)}
+        tooltip={group.label}
+        className="h-8"
+      >
+        <Link to={main.to} aria-current={mainActive ? 'page' : undefined}>
+          <group.icon aria-hidden />
+          <span>{group.label}</span>
         </Link>
       </SidebarMenuButton>
-      {item.workflow && (
+      {related.length === 0 && main.workflow && (
         <SidebarMenuBadge
           className={cn(
             'h-4.5 rounded-full px-1.5 text-[0.65rem] font-semibold',
-            badgeTone[item.workflow],
+            badgeTone[main.workflow],
           )}
         >
-          {badgeLabel[item.workflow]}
+          {badgeLabel[main.workflow]}
         </SidebarMenuBadge>
+      )}
+      {related.length > 0 && sectionActive && (
+        <SidebarMenuSub>
+          {related.map((item) => {
+            const active = isItemActive(item, pathname);
+            return (
+              <SidebarMenuSubItem key={item.to}>
+                <SidebarMenuSubButton asChild isActive={active}>
+                  <Link to={item.to} aria-current={active ? 'page' : undefined}>
+                    <item.icon aria-hidden />
+                    <span>{item.title}</span>
+                    <WorkflowTag item={item} />
+                  </Link>
+                </SidebarMenuSubButton>
+              </SidebarMenuSubItem>
+            );
+          })}
+        </SidebarMenuSub>
       )}
     </SidebarMenuItem>
   );
@@ -65,7 +112,7 @@ export function AppSidebar() {
   const { pathname } = useLocation();
   const { state, isMobile } = useSidebar();
   const rail = state === 'collapsed' && !isMobile;
-  const { groups: navGroups, settings: settingsNav } = useVisibleNav();
+  const groups = useVisibleNav();
 
   // Keep the current page's entry in view when the menu is taller than the screen.
   const contentRef = useRef<HTMLDivElement>(null);
@@ -80,7 +127,7 @@ export function AppSidebar() {
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem className="group-data-[collapsible=icon]:flex group-data-[collapsible=icon]:justify-center">
-            <SidebarMenuButton size="lg" asChild tooltip="Climetavere">
+            <SidebarMenuButton size="lg" asChild tooltip="Climetaverse">
               <Link to={paths.home}>
                 <span className="flex aspect-square size-8 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">
                   C
@@ -101,33 +148,23 @@ export function AppSidebar() {
         className="[scrollbar-width:thin] [scrollbar-color:var(--sidebar-border)_transparent] group-data-[collapsible=icon]:overflow-y-auto"
       >
         {rail ? (
-          <RailNav groups={navGroups} pathname={pathname} className="px-1.5 py-1.5" />
+          <RailNav groups={groups} pathname={pathname} className="px-1.5 py-1.5" />
         ) : (
-          navGroups.map((group) => (
-            <SidebarGroup key={group.label} className="py-0.5">
-              <SidebarGroupLabel className="h-6">{group.label}</SidebarGroupLabel>
-              <SidebarGroupContent>
+          <SidebarGroup>
+            <SidebarGroupContent>
+              <nav aria-label="Main">
                 <SidebarMenu>
-                  {group.items.map((item) => (
-                    <NavLinkItem key={item.to} item={item} pathname={pathname} />
+                  {groups.map((group) => (
+                    <NavEntry key={group.label} group={group} pathname={pathname} />
                   ))}
                 </SidebarMenu>
-              </SidebarGroupContent>
-            </SidebarGroup>
-          ))
+              </nav>
+            </SidebarGroupContent>
+          </SidebarGroup>
         )}
       </SidebarContent>
 
       <SidebarFooter>
-        {rail ? (
-          <RailItems items={settingsNav} pathname={pathname} />
-        ) : (
-          <SidebarMenu>
-            {settingsNav.map((item) => (
-              <NavLinkItem key={item.to} item={item} pathname={pathname} />
-            ))}
-          </SidebarMenu>
-        )}
         <ul
           aria-label="Workflow legend"
           className="flex flex-wrap gap-x-3 gap-y-1 px-2 pb-1 text-[0.7rem] text-muted-foreground group-data-[collapsible=icon]:hidden"

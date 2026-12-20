@@ -8,11 +8,11 @@ import {
 } from '@/components/data/data-table';
 import { UserChip } from '@/components/data/user-chip';
 import type { User } from '@/features/auth';
-import type { Company } from '@/features/companies';
+import type { Company, CustomFieldDefinition } from '@/features/companies';
 import { formatDate } from '@/lib/format';
 
 import { leadStatusById, LIFECYCLE_STAGES } from '../constants';
-import type { Contact } from '../types';
+import type { Contact, ContactFieldValues } from '../types';
 
 import { LifecycleStageBadge, OptedOutBadge, TemperatureBadge } from './contact-badges';
 import { LeadStatusBadge } from './lead-status-badge';
@@ -23,6 +23,9 @@ const stageOrder = (stage: string) => LIFECYCLE_STAGES.findIndex((entry) => entr
 interface ColumnOptions {
   users: Map<string, User>;
   companies: Map<string, Company>;
+  /** User-defined fields: each becomes a column after the built-in ones. */
+  customFields: CustomFieldDefinition[];
+  fieldValues: ContactFieldValues;
   onView: (contact: Contact) => void;
   onEdit: (contact: Contact) => void;
   onDelete: (contact: Contact) => void;
@@ -35,12 +38,27 @@ interface ColumnOptions {
 export function getContactColumns({
   users,
   companies,
+  customFields,
+  fieldValues,
   onView,
   onEdit,
   onDelete,
   canEdit,
   canDelete,
 }: ColumnOptions): ColumnDef<Contact>[] {
+  const custom: ColumnDef<Contact>[] = customFields.map((field) => ({
+    id: `custom:${field.id}`,
+    accessorFn: (contact) => fieldValues[contact.id]?.[field.id] ?? '',
+    meta: { label: field.label },
+    header: ({ column }) => <DataTableColumnHeader column={column} title={field.label} />,
+    enableSorting: field.type !== 'checkbox',
+    cell: ({ getValue }) => {
+      const value = getValue<string | boolean>();
+      if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+      return value || <span className="text-muted-foreground">—</span>;
+    },
+  }));
+
   return [
     {
       id: 'name',
@@ -158,6 +176,7 @@ export function getContactColumns({
       cell: ({ getValue }) =>
         getValue<string>() || <span className="text-muted-foreground">—</span>,
     },
+    ...custom,
     {
       id: 'notes',
       accessorKey: 'notes',

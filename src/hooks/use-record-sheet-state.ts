@@ -8,7 +8,7 @@ export type RecordSheetState =
 interface Options {
   /** Search param holding the open record id, e.g. `contact` → ?contact=123. */
   param: string;
-  /** Route that renders this page in create mode, e.g. /dashboard/contacts/new. */
+  /** Route that renders this page in create mode, e.g. /contacts/new. */
   createOnMount: boolean;
   /** The list route to return to when leaving create mode. */
   listPath: string;

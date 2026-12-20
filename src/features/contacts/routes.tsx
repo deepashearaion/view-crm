@@ -7,7 +7,7 @@ const contactsPage = (createOnMount: boolean) => () =>
     Component: () => <ContactsPage createOnMount={createOnMount} />,
   }));
 
-/** Mounted under /dashboard. */
+/** Mounted at the app root (/). */
 export const contactsRoutes: RouteObject[] = [
   {
     path: 'contacts',

@@ -23,7 +23,8 @@ export {
 } from './constants';
 export { fetchTasks, isAutomatedTask, taskStatus } from './api/tasks';
 export { notificationHref } from './api/notifications';
-export { useTask, useTasks } from './hooks/use-tasks';
+export { useCreateTask, useSetTaskStatus, useTask, useTasks } from './hooks/use-tasks';
+export { TaskStatusBadge } from './components/task-status-badge';
 export {
   useMarkAllNotificationsRead,
   useMarkNotificationRead,

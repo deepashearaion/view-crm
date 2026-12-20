@@ -8,18 +8,20 @@ import {
 
 import { PageSkeleton } from '@/components/feedback/page-skeleton';
 import { RouteError } from '@/components/feedback/route-error';
-import { authRoutes, hasValidSession, RequireAuth } from '@/features/auth';
+import { authRoutes, RequireAuth } from '@/features/auth';
 import { automationRoutes } from '@/features/automation';
 import { companiesRoutes } from '@/features/companies';
 import { contactsRoutes } from '@/features/contacts';
 import { dashboardRoutes } from '@/features/dashboard';
 import { dealsRoutes } from '@/features/deals';
 import { extrasRoutes } from '@/features/extras';
+import { hubRoutes } from '@/features/hub';
 import { importRoutes } from '@/features/import';
 import { leadsRoutes } from '@/features/leads';
 import { nurtureRoutes, unsubscribeRoutes } from '@/features/nurture';
 import { onboardingRoutes } from '@/features/onboarding';
 import { productsRoutes } from '@/features/products';
+import { quotesRoutes } from '@/features/quotes';
 import { reportsRoutes } from '@/features/reports';
 import { settingsRoutes } from '@/features/settings';
 import { tasksRoutes } from '@/features/tasks';
@@ -28,7 +30,7 @@ import { crumb } from '@/types';
 
 import { paths } from './paths';
 
-/** Children of /dashboard, grouped by workflow stage. */
+/** Children of the app root (/), grouped by workflow stage. */
 const appRoutes: RouteObject[] = [
   { index: true, element: <Navigate to={paths.home} replace /> },
   ...dashboardRoutes,
@@ -44,6 +46,7 @@ const appRoutes: RouteObject[] = [
 
   // Deals
   ...dealsRoutes,
+  ...quotesRoutes,
   ...tasksRoutes,
 
   // Onboarding
@@ -52,6 +55,9 @@ const appRoutes: RouteObject[] = [
 
   // Reports
   ...reportsRoutes,
+
+  // Call / Text, Money, Ask AI
+  ...hubRoutes,
 
   // Workspace extras
   ...extrasRoutes,
@@ -66,24 +72,17 @@ export const router = createBrowserRouter([
     errorElement: <RouteError />,
     hydrateFallbackElement: <PageSkeleton />,
     children: [
+      // Old links (bookmarks, emails, notifications) used a /dashboard prefix: drop it.
       {
-        path: '/',
-        loader: () => redirect(hasValidSession() ? paths.dashboard : paths.signIn),
-      },
-      // Paths the backend puts in emails and notification links (no /dashboard prefix).
-      { path: '/reports', loader: () => redirect(paths.reports) },
-      {
-        path: '/contacts/:id',
-        loader: ({ params }) => redirect(`${paths.contacts}/${params.id ?? ''}`),
-      },
-      {
-        path: '/tasks/:id',
-        loader: ({ params }) => redirect(`${paths.tasks}/${params.id ?? ''}`),
+        path: '/dashboard/*',
+        loader: ({ params, request }) =>
+          redirect(`/${params['*'] ?? ''}${new URL(request.url).search}`),
       },
       ...authRoutes,
       // Public: the link in nurture email footers.
       ...unsubscribeRoutes,
       {
+        // Every app page sits at the root: /home, /contacts, /leads, …
         path: paths.dashboard,
         handle: crumb('Dashboard'),
         element: (

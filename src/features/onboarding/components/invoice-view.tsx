@@ -1,5 +1,5 @@
-import { Ban, Download, ExternalLink, Send } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { Ban, Banknote, Download, ExternalLink, Send } from 'lucide-react';
+import { useMemo, useState, type ReactNode } from 'react';
 
 import { PageHeader } from '@/components/data/page-header';
 import { InlineAlert } from '@/components/feedback/inline-alert';
@@ -13,13 +13,18 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { useInvoiceAdvances } from '@/features/quotes';
 import { bpToPercent, formatDate, formatDateTime, formatPaise } from '@/lib/format';
 
+import { invoiceBalance, paymentsByInvoice } from '../balance';
 import { gstStateName } from '../constants';
 import type { InvoiceActions } from '../hooks/use-invoice-actions';
+import { usePayments } from '../hooks/use-payments';
 import type { Invoice } from '../types';
-import { InvoiceSentBadge, InvoiceStatusBadge } from './invoice-status-badge';
+import { InvoicePaymentsCard } from './invoice-payments-card';
+import { InvoiceSentBadge, InvoiceStatusBadge, PaymentStatusBadge } from './invoice-status-badge';
 import { InvoiceTotals } from './invoice-totals';
+import { RecordPaymentDialog } from './record-payment-dialog';
 
 interface InvoiceViewProps {
   invoice: Invoice;
@@ -29,6 +34,8 @@ interface InvoiceViewProps {
   canSend: boolean;
   /** Org-wide invoices.delete: cancel issued invoices. */
   canCancel: boolean;
+  /** invoices.edit: mark as paid, record and undo payments. */
+  canRecordPayment: boolean;
   actions: InvoiceActions;
 }
 
@@ -48,10 +55,26 @@ export function InvoiceView({
   dealTitle,
   canSend,
   canCancel,
+  canRecordPayment,
   actions,
 }: InvoiceViewProps) {
   const { interState } = invoice;
   const isDraft = invoice.status === 'draft';
+  const isIssued = invoice.status === 'issued';
+  const paymentsQuery = usePayments({ enabled: !isDraft });
+  const [paying, setPaying] = useState(false);
+  const advancePaise = useInvoiceAdvances({ enabled: !isDraft })?.get(invoice.id) ?? 0;
+
+  const payments = useMemo(
+    () => (paymentsQuery.data ?? []).filter((payment) => payment.invoiceId === invoice.id),
+    [paymentsQuery.data, invoice.id],
+  );
+  const balance = useMemo(
+    () => invoiceBalance(invoice, paymentsByInvoice(payments).get(invoice.id), advancePaise),
+    [invoice, payments, advancePaise],
+  );
+  const canPay =
+    canRecordPayment && isIssued && !paymentsQuery.isPending && balance.balancePaise > 0;
 
   return (
     <div className="mx-auto w-full max-w-[1400px] space-y-6 p-4 sm:p-6">
@@ -65,6 +88,9 @@ export function InvoiceView({
         badges={
           <>
             <InvoiceStatusBadge status={invoice.status} />
+            {isIssued && !paymentsQuery.isPending && (
+              <PaymentStatusBadge state={balance.paymentState} />
+            )}
             {invoice.sentAt && <InvoiceSentBadge sentAt={invoice.sentAt} />}
           </>
         }
@@ -113,6 +139,16 @@ export function InvoiceView({
                   {invoice.sentAt ? 'Send again' : 'Send to customer'}
                 </Button>
               )}
+              {canPay && (
+                <Button
+                  onClick={() => {
+                    setPaying(true);
+                  }}
+                >
+                  <Banknote aria-hidden />
+                  Mark as paid
+                </Button>
+              )}
             </>
           )
         }
@@ -123,6 +159,9 @@ export function InvoiceView({
           Cancelled {formatDateTime(invoice.cancelledAt)}
           {invoice.cancelReason && `: ${invoice.cancelReason}`}
         </InlineAlert>
+      )}
+      {paymentsQuery.isError && (
+        <InlineAlert>Payments didn’t load, so the paid amount may be missing.</InlineAlert>
       )}
       {invoice.status === 'issued' && !invoice.billToEmail && canSend && (
         <InlineAlert tone="info">
@@ -251,6 +290,18 @@ export function InvoiceView({
               <InvoiceTotals {...invoice} interState={interState} />
             </CardContent>
           </Card>
+          {!isDraft && (
+            <InvoicePaymentsCard
+              invoice={invoice}
+              balance={balance}
+              payments={payments}
+              loading={paymentsQuery.isPending}
+              canRecord={canRecordPayment}
+              onRecord={() => {
+                setPaying(true);
+              }}
+            />
+          )}
           <Card size="sm">
             <CardContent>
               <dl className="space-y-3">
@@ -266,6 +317,11 @@ export function InvoiceView({
           </Card>
         </aside>
       </div>
+      <RecordPaymentDialog
+        invoice={paying ? invoice : null}
+        balancePaise={balance.balancePaise}
+        onOpenChange={setPaying}
+      />
     </div>
   );
 }

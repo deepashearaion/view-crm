@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { LayoutGrid } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -105,11 +104,7 @@ function RailFlyout({ group, pathname }: { group: NavGroup; pathname: string }) 
           onMouseLeave={closeSoon}
           aria-label={`${group.label} menu`}
         >
-          <RailTile
-            icon={group.icon ?? group.items[0]?.icon ?? LayoutGrid}
-            label={group.label}
-            active={active}
-          />
+          <RailTile icon={group.icon} label={group.label} active={active} />
         </PopoverTrigger>
         <PopoverContent
           side="right"
@@ -179,15 +174,5 @@ export function RailNav({
         })}
       </ul>
     </nav>
-  );
-}
-
-export function RailItems({ items, pathname }: { items: NavItem[]; pathname: string }) {
-  return (
-    <ul className="flex flex-col gap-1">
-      {items.map((item) => (
-        <RailLink key={item.to} item={item} pathname={pathname} />
-      ))}
-    </ul>
   );
 }

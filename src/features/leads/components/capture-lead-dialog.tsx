@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm, type FieldPath } from 'react-hook-form';
 import { toast } from 'sonner';
 
@@ -21,8 +21,12 @@ import { FieldGroup } from '@/components/ui/field';
 import {
   LEAD_SOURCES,
   TEMPERATURES,
+  contactWithPhone,
   leadErrorMessage,
+  useContactCity,
+  useContacts,
   useCreateLead,
+  type Contact,
   type CreateLeadResult,
   type LeadRequest,
 } from '@/features/contacts';
@@ -38,6 +42,7 @@ const DEFAULT_VALUES: CaptureLeadValues = {
   email: '',
   mobile: '',
   destination: '',
+  city: '',
   source: '',
   channel: 'manual',
   message: '',
@@ -72,18 +77,23 @@ function toLeadRequest(values: CaptureLeadOutput): LeadRequest {
   return request;
 }
 
-function toastResult({ lead, contact }: CreateLeadResult) {
+function toastResult({ lead, contact, enquirySeq }: CreateLeadResult) {
   const temperature =
     TEMPERATURES.find((entry) => entry.id === lead.temperature)?.label ?? lead.temperature;
   const scoreLine = `Score ${String(lead.score)} · ${temperature}${
     lead.reasons.length ? ` (${lead.reasons.join(', ')})` : ''
   }`;
   if (lead.created)
-    toast.success(`${contact.fullName} captured as a lead.`, { description: scoreLine });
+    toast.success(`${contact.fullName} added as a new lead.`, { description: scoreLine });
   else
-    toast.info(`Merged with existing contact ${contact.fullName}.`, {
-      description: `${scoreLine}. The existing contact was updated and re-scored.`,
-    });
+    toast.info(
+      enquirySeq
+        ? `Saved as Lead #${String(enquirySeq)} for ${contact.fullName}.`
+        : `Merged with existing contact ${contact.fullName}.`,
+      {
+        description: `${scoreLine}. ${contact.fullName} asked before, so this is a new lead on the same contact.`,
+      },
+    );
 }
 
 interface CaptureLeadDialogProps {
@@ -91,11 +101,24 @@ interface CaptureLeadDialogProps {
   onOpenChange: (open: boolean) => void;
   /** Called with the new or merged contact's id after a successful capture. */
   onCaptured?: (contactId: string) => void;
+  /** Opens the contact who already has the phone number that was typed in. */
+  onOpenExisting?: (contactId: string) => void;
 }
 
-/** Manual lead intake: POST /api/v1/leads scores, routes and de-duplicates the lead. */
-export function CaptureLeadDialog({ open, onOpenChange, onCaptured }: CaptureLeadDialogProps) {
+/**
+ * Add a new lead by hand: POST /api/v1/leads scores and routes it. A phone number that already
+ * belongs to a contact is rejected; the city is kept in the contact's City field.
+ */
+export function CaptureLeadDialog({
+  open,
+  onOpenChange,
+  onCaptured,
+  onOpenExisting,
+}: CaptureLeadDialogProps) {
   const capture = useCreateLead();
+  const { data: contacts = [] } = useContacts();
+  const { saveCity } = useContactCity();
+  const [existing, setExisting] = useState<Contact | null>(null);
   const form = useForm<CaptureLeadValues, unknown, CaptureLeadOutput>({
     resolver: zodResolver(captureLeadSchema),
     defaultValues: DEFAULT_VALUES,
@@ -110,13 +133,33 @@ export function CaptureLeadDialog({ open, onOpenChange, onCaptured }: CaptureLea
     }
   }, [open, reset, resetMutation]);
 
+  const close = () => {
+    setExisting(null);
+    onOpenChange(false);
+  };
+
   const onSubmit = form.handleSubmit((values) => {
+    const owner = values.mobile ? contactWithPhone(contacts, values.mobile) : undefined;
+    if (owner) {
+      setExisting(owner);
+      form.setError('mobile', {
+        message: `This phone number already belongs to ${owner.fullName || 'a contact'}.`,
+      });
+      return;
+    }
+    setExisting(null);
     capture.mutate(
       { lead: toLeadRequest(values), followUp: null },
       {
         onSuccess: (result) => {
           toastResult(result);
-          onOpenChange(false);
+          if (values.city)
+            saveCity(result.contact.id, values.city).catch((error: unknown) => {
+              toast.warning('The lead was saved, but its city couldn’t be.', {
+                description: errorMessage(error),
+              });
+            });
+          close();
           onCaptured?.(result.contact.id);
         },
         onError: (error) => {
@@ -134,17 +177,24 @@ export function CaptureLeadDialog({ open, onOpenChange, onCaptured }: CaptureLea
   });
 
   const formError = capture.error
-    ? (leadErrorMessage(capture.error) ?? errorMessage(capture.error, 'Couldn’t capture the lead.'))
+    ? (leadErrorMessage(capture.error) ?? errorMessage(capture.error, 'Couldn’t add the lead.'))
     : null;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next) onOpenChange(true);
+        else close();
+      }}
+    >
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>Capture lead</DialogTitle>
+          <DialogTitle>Add new lead</DialogTitle>
           <DialogDescription>
-            The lead is scored and routed to an owner automatically. If the email or mobile matches
-            an existing contact, the details are merged into it.
+            The lead is scored and routed to an owner automatically. A phone number that is already
+            saved is not accepted: open that contact instead. A matching email adds this as their
+            next lead.
           </DialogDescription>
         </DialogHeader>
 
@@ -191,6 +241,7 @@ export function CaptureLeadDialog({ open, onOpenChange, onCaptured }: CaptureLea
                 label="Destination"
                 placeholder="e.g. Goa"
               />
+              <FormInput control={form.control} name="city" label="City" placeholder="e.g. Pune" />
               <FormSelect
                 control={form.control}
                 name="source"
@@ -216,6 +267,25 @@ export function CaptureLeadDialog({ open, onOpenChange, onCaptured }: CaptureLea
               rows={3}
             />
             <FormTextarea control={form.control} name="notes" label="Internal notes" rows={2} />
+            {existing && (
+              <InlineAlert>
+                {existing.fullName || 'This contact'} already has this phone number, so a new lead
+                can’t be added with it.{' '}
+                {onOpenExisting && (
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="h-auto p-0"
+                    onClick={() => {
+                      close();
+                      onOpenExisting(existing.id);
+                    }}
+                  >
+                    Open {existing.fullName || 'contact'}
+                  </Button>
+                )}
+              </InlineAlert>
+            )}
             {formError && <InlineAlert>{formError}</InlineAlert>}
           </FieldGroup>
         </form>
@@ -224,13 +294,13 @@ export function CaptureLeadDialog({ open, onOpenChange, onCaptured }: CaptureLea
           <Button
             variant="ghost"
             onClick={() => {
-              onOpenChange(false);
+              close();
             }}
           >
             Cancel
           </Button>
           <Button type="submit" form="capture-lead-form" disabled={capture.isPending}>
-            {capture.isPending ? 'Capturing…' : 'Capture lead'}
+            {capture.isPending ? 'Adding…' : 'Add lead'}
           </Button>
         </DialogFooter>
       </DialogContent>

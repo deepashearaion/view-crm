@@ -1,116 +1,30 @@
-import { CloudOff } from 'lucide-react';
-import { useWatch, type Control, type FieldPath } from 'react-hook-form';
+import { Settings2 } from 'lucide-react';
+import { useState } from 'react';
+import { Controller, type Control } from 'react-hook-form';
 
 import { FormInput } from '@/components/form/form-input';
 import { FormSelect, type SelectOption } from '@/components/form/form-select';
 import { optionsFrom } from '@/components/form/options';
 import { FormTextarea } from '@/components/form/form-textarea';
+import { Button } from '@/components/ui/button';
 import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from '@/components/ui/accordion';
-import { Badge } from '@/components/ui/badge';
-import { FieldGroup, FieldLegend, FieldSet } from '@/components/ui/field';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+} from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
 import { useUsers } from '@/features/auth';
-import { useCompanies } from '@/features/companies';
-import { formatCurrency } from '@/lib/format';
+import { useCompanies, type CustomFieldDefinition } from '@/features/companies';
 
-import {
-  ADVANCE_STATUSES,
-  ARRANGEMENT_OPTIONS,
-  CONTACT_TYPES,
-  CONTACTED_OPTIONS,
-  COUNTRY_CODES,
-  DESTINATIONS,
-  INVOICE_SHARED_OPTIONS,
-  LEAD_SOURCES,
-  LEAD_STATUSES,
-  POST_TRIP_OPTIONS,
-  QUOTE_SHARED_OPTIONS,
-  TICKET_OPTIONS,
-  TRIP_ISSUE_OPTIONS,
-  YES_NO,
-} from '../constants';
+import { COUNTRY_CODES, DESTINATIONS, LEAD_SOURCES, LEAD_STATUSES } from '../constants';
+import { useContactFields } from '../hooks/use-contact-fields';
 import type { ContactFormValues } from '../types';
 
-type TripField =
-  | {
-      name: FieldPath<ContactFormValues>;
-      label: string;
-      kind: 'select';
-      options: readonly string[];
-    }
-  | { name: FieldPath<ContactFormValues>; label: string; kind: 'text' | 'number' | 'date' };
-
-const tripSections: { title: string; fields: TripField[] }[] = [
-  {
-    title: 'Profile',
-    fields: [
-      { name: 'trip.type', label: 'Contact type', kind: 'select', options: CONTACT_TYPES },
-      { name: 'trip.contacted', label: 'Contacted', kind: 'select', options: CONTACTED_OPTIONS },
-      { name: 'trip.whatsappOptIn', label: 'WhatsApp opt-in', kind: 'select', options: YES_NO },
-      { name: 'trip.spokenLanguage', label: 'Spoken language', kind: 'text' },
-      { name: 'trip.state', label: 'State', kind: 'text' },
-      { name: 'trip.address', label: 'Address', kind: 'text' },
-    ],
-  },
-  {
-    title: 'Trip & payment',
-    fields: [
-      { name: 'trip.travelDate', label: 'Travel date', kind: 'date' },
-      { name: 'trip.travellers', label: 'Travellers', kind: 'number' },
-      { name: 'trip.children', label: 'Children', kind: 'number' },
-      { name: 'trip.totalAmount', label: 'Total amount (₹)', kind: 'number' },
-      { name: 'trip.advanceAmount', label: 'Advance amount (₹)', kind: 'number' },
-      {
-        name: 'trip.advanceStatus',
-        label: 'Advance status',
-        kind: 'select',
-        options: ADVANCE_STATUSES,
-      },
-    ],
-  },
-  {
-    title: 'Quote & booking',
-    fields: [
-      { name: 'trip.quoteRequired', label: 'Quote required', kind: 'select', options: YES_NO },
-      {
-        name: 'trip.quoteShared',
-        label: 'Quote shared',
-        kind: 'select',
-        options: QUOTE_SHARED_OPTIONS,
-      },
-      {
-        name: 'trip.invoiceShared',
-        label: 'Invoice shared',
-        kind: 'select',
-        options: INVOICE_SHARED_OPTIONS,
-      },
-      {
-        name: 'trip.ticketsBooked',
-        label: 'Tickets booked',
-        kind: 'select',
-        options: TICKET_OPTIONS,
-      },
-      {
-        name: 'trip.arrangementsMade',
-        label: 'Arrangements made',
-        kind: 'select',
-        options: ARRANGEMENT_OPTIONS,
-      },
-      { name: 'trip.postTrip', label: 'Post trip', kind: 'select', options: POST_TRIP_OPTIONS },
-      {
-        name: 'trip.tripIssues',
-        label: 'During-trip issues',
-        kind: 'select',
-        options: TRIP_ISSUE_OPTIONS,
-      },
-    ],
-  },
-];
+import { ContactFieldsDialog } from './contact-fields-dialog';
 
 const statusOptions: SelectOption[] = LEAD_STATUSES.map((status) => ({
   value: String(status.id),
@@ -122,17 +36,46 @@ const countryOptions: SelectOption[] = COUNTRY_CODES.map((entry) => ({
   label: `${entry.code} ${entry.country}`,
 }));
 
-function RemainingAmount({ control }: { control: Control<ContactFormValues> }) {
-  const [total, advance] = useWatch({ control, name: ['trip.totalAmount', 'trip.advanceAmount'] });
-  const remaining = Number(total ?? '') - Number(advance ?? '');
-  if (!total || Number.isNaN(remaining)) return null;
+function CustomFieldInput({
+  control,
+  field: definition,
+}: {
+  control: Control<ContactFormValues>;
+  field: CustomFieldDefinition;
+}) {
+  const id = `contact-custom-${definition.id}`;
   return (
-    <p className="text-sm text-muted-foreground sm:col-span-2">
-      Remaining amount:{' '}
-      <span className="font-medium text-foreground tabular-nums">
-        {formatCurrency(Math.max(0, remaining))}
-      </span>
-    </p>
+    <Controller
+      control={control}
+      name={`customFields.${definition.id}`}
+      render={({ field }) =>
+        definition.type === 'checkbox' ? (
+          <Field orientation="horizontal" className="rounded-lg border p-3">
+            <FieldLabel htmlFor={id} className="flex-1">
+              {definition.label}
+            </FieldLabel>
+            <Switch
+              id={id}
+              checked={field.value === true}
+              onCheckedChange={field.onChange}
+              onBlur={field.onBlur}
+            />
+          </Field>
+        ) : (
+          <Field>
+            <FieldLabel htmlFor={id}>{definition.label}</FieldLabel>
+            <Input
+              id={id}
+              name={field.name}
+              inputMode={definition.type === 'number' ? 'decimal' : undefined}
+              value={typeof field.value === 'string' ? field.value : ''}
+              onChange={field.onChange}
+              onBlur={field.onBlur}
+            />
+          </Field>
+        )
+      }
+    />
   );
 }
 
@@ -152,6 +95,8 @@ export function ContactForm({ control, canReassign, isCreate }: ContactFormProps
     value: company.id,
     label: company.name,
   }));
+  const { data: customFields = [] } = useContactFields();
+  const [fieldsOpen, setFieldsOpen] = useState(false);
 
   return (
     <FieldGroup className="gap-8">
@@ -252,57 +197,35 @@ export function ContactForm({ control, canReassign, isCreate }: ContactFormProps
         <FormTextarea control={control} name="notes" label="Notes" rows={3} />
       </FieldSet>
 
-      <Accordion type="single" collapsible className="rounded-lg border px-4">
-        <AccordionItem value="trip" className="border-none">
-          <AccordionTrigger className="gap-2 hover:no-underline">
-            <span className="flex flex-1 items-center gap-2">
-              Trip details
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Badge variant="outline" className="font-normal text-muted-foreground">
-                    <CloudOff aria-hidden />
-                    Not synced
-                  </Badge>
-                </TooltipTrigger>
-                <TooltipContent className="max-w-60">
-                  These fields are kept by the demo API only. The backend doesn’t store them yet.
-                </TooltipContent>
-              </Tooltip>
-            </span>
-          </AccordionTrigger>
-          <AccordionContent className="space-y-6">
-            {tripSections.map((section) => (
-              <FieldSet key={section.title}>
-                <FieldLegend variant="label">{section.title}</FieldLegend>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  {section.fields.map((field) =>
-                    field.kind === 'select' ? (
-                      <FormSelect
-                        key={field.name}
-                        control={control}
-                        name={field.name}
-                        label={field.label}
-                        options={optionsFrom(field.options)}
-                        allowEmpty
-                      />
-                    ) : (
-                      <FormInput
-                        key={field.name}
-                        control={control}
-                        name={field.name}
-                        label={field.label}
-                        type={field.kind === 'date' ? 'date' : 'text'}
-                        inputMode={field.kind === 'number' ? 'decimal' : undefined}
-                      />
-                    ),
-                  )}
-                  {section.title === 'Trip & payment' && <RemainingAmount control={control} />}
-                </div>
-              </FieldSet>
+      <FieldSet>
+        <div className="flex items-center justify-between gap-2">
+          <FieldLegend className="mb-0">Custom fields</FieldLegend>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setFieldsOpen(true);
+            }}
+          >
+            <Settings2 aria-hidden />
+            Customize
+          </Button>
+        </div>
+        {customFields.length > 0 ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            {customFields.map((field) => (
+              <CustomFieldInput key={field.id} control={control} field={field} />
             ))}
-          </AccordionContent>
-        </AccordionItem>
-      </Accordion>
+          </div>
+        ) : (
+          <FieldDescription>
+            No custom fields yet. Use Customize to add your own, like travel date or spoken
+            language.
+          </FieldDescription>
+        )}
+      </FieldSet>
+      <ContactFieldsDialog open={fieldsOpen} onOpenChange={setFieldsOpen} />
     </FieldGroup>
   );
 }

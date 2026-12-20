@@ -9,7 +9,7 @@ const tasksPage = (createOnMount: boolean) => () =>
     Component: () => <TasksPage createOnMount={createOnMount} />,
   }));
 
-/** Mounted under /dashboard. */
+/** Mounted at the app root (/). */
 export const tasksRoutes: RouteObject[] = [
   {
     path: 'tasks',

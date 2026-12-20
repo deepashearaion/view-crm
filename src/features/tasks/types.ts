@@ -97,7 +97,7 @@ export interface AppNotification {
   kind: NotificationKind;
   title: string;
   body: string;
-  /** In-app route for `link` (under /dashboard), or undefined when there is none. */
+  /** In-app route for `link`, or undefined when there is none. */
   href: string | undefined;
   contactId: string | null;
   taskId: string | null;
