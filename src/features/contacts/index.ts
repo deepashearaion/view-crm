@@ -38,9 +38,11 @@ export {
   useCreateLead,
   useRescoreContact,
   useSetLifecycleStage,
+  useUpdateContact,
   type CreateLeadResult,
 } from './hooks/use-contacts';
 export { LeadStatusBadge } from './components/lead-status-badge';
+export { ContactReachButtons } from './components/contact-reach-buttons';
 export { LifecycleStageBadge, OptedOutBadge, TemperatureBadge } from './components/contact-badges';
 export { contactsRoutes } from './routes';
 export { ContactLeadsPanel } from './components/contact-leads-panel';

@@ -77,7 +77,8 @@ mock('POST', '/api/lead-enquiries', async ({ body }) => {
     channel: text(input.channel),
     message: text(input.message),
     notes: text(input.notes),
-    owner_id: typeof ownerId === 'number' ? ownerId : currentUserId(),
+    // An explicit null keeps the lead unassigned; only a missing owner defaults to the caller.
+    owner_id: typeof ownerId === 'number' ? ownerId : ownerId === null ? null : currentUserId(),
     lost_reason: text(input.lost_reason),
     created_at: createdAt,
     updated_at: now,
@@ -96,6 +97,12 @@ mock('PATCH', '/api/lead-enquiries/:id', async ({ params, body }) => {
   if ('need' in input) enquiry.need = text(input.need);
   if ('notes' in input) enquiry.notes = text(input.notes);
   if ('lost_reason' in input) enquiry.lost_reason = text(input.lost_reason);
+  if ('owner_id' in input) {
+    const ownerId = input.owner_id;
+    if (ownerId !== null && (typeof ownerId !== 'number' || !Number.isInteger(ownerId)))
+      mockError(422, 'owner_id must be a user id or null');
+    enquiry.owner_id = ownerId;
+  }
   if (enquiry.status !== 'lost') enquiry.lost_reason = '';
   enquiry.updated_at = new Date().toISOString();
   await persist();

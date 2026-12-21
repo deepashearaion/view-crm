@@ -49,7 +49,12 @@ export function useUpdateEnquiry() {
             need: patch.need ?? enquiry.need,
             source: enquiry.source,
             notes: patch.notes ?? enquiry.notes,
-            owner_id: enquiry.ownerId === null ? null : Number(enquiry.ownerId),
+            owner_id:
+              patch.owner_id !== undefined
+                ? patch.owner_id
+                : enquiry.ownerId === null
+                  ? null
+                  : Number(enquiry.ownerId),
             lost_reason: patch.lost_reason ?? '',
             created_at: enquiry.createdAt,
           })

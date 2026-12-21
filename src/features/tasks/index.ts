@@ -25,6 +25,7 @@ export { fetchTasks, isAutomatedTask, taskStatus } from './api/tasks';
 export { notificationHref } from './api/notifications';
 export { useCreateTask, useSetTaskStatus, useTask, useTasks } from './hooks/use-tasks';
 export { TaskStatusBadge } from './components/task-status-badge';
+export { ContactTasksPanel } from './components/contact-tasks-panel';
 export {
   useMarkAllNotificationsRead,
   useMarkNotificationRead,

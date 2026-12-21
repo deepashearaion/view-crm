@@ -28,8 +28,11 @@ export const contactFormSchema = z
     destination: z.string().trim(),
     source: z.string().trim(),
     notes: z.string().trim().max(2000, 'Notes can be at most 2000 characters.'),
-    /** User-defined fields, keyed by field id. */
-    customFields: z.record(z.string(), z.union([z.string(), z.boolean()])),
+    /**
+     * User-defined fields, keyed by field id. A field the contact never filled in arrives as
+     * undefined (or as whatever the API stored): treat it as blank instead of blocking the save.
+     */
+    customFields: z.record(z.string(), z.union([z.string(), z.boolean()]).catch('')),
   })
   // POST /api/v1/leads needs first_name plus an email or a mobile number.
   .refine((values) => values.email !== '' || values.mobile !== '', {

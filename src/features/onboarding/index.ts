@@ -80,3 +80,4 @@ export {
 export { CataloguePicker } from './components/catalogue-picker';
 export { RecordCombobox, type ComboboxItem } from './components/record-combobox';
 export { RecordPaymentDialog } from './components/record-payment-dialog';
+export { useInvoiceActions, type InvoiceActions } from './hooks/use-invoice-actions';

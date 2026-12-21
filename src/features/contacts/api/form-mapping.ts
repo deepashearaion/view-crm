@@ -44,7 +44,17 @@ export function contactToFormValues(
     destination: contact?.destination ?? '',
     source: contact?.source ?? '',
     notes: contact?.notes ?? '',
-    customFields: { ...customFields },
+    // Stored values aren't checked: a number or null would fail the form's validation unseen.
+    customFields: Object.fromEntries(
+      Object.entries(customFields).map(([id, value]: [string, unknown]) => [
+        id,
+        typeof value === 'boolean'
+          ? value
+          : typeof value === 'string' || typeof value === 'number'
+            ? String(value)
+            : '',
+      ]),
+    ),
   };
 }
 

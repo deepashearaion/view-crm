@@ -16,19 +16,15 @@ import {
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useUserLookup } from '@/features/auth';
-import {
-  TASK_TYPES,
-  TaskStatusBadge,
-  taskStatus,
-  taskTypeByValue,
-  useCreateTask,
-  useSetTaskStatus,
-  useTasks,
-  type Task,
-  type TaskType,
-} from '@/features/tasks';
 import { formatDateTime } from '@/lib/format';
 import { errorMessage } from '@/services';
+
+import { taskStatus } from '../api/tasks';
+import { TASK_TYPES, taskTypeByValue } from '../constants';
+import { useCreateTask, useSetTaskStatus, useTasks } from '../hooks/use-tasks';
+import type { Task, TaskType } from '../types';
+
+import { TaskStatusBadge } from './task-status-badge';
 
 /** Reminders are follow-up tasks; everything else is a task. */
 const REMINDER_TYPE: TaskType = 'follow_up';
@@ -61,7 +57,7 @@ function byDue(a: Task, b: Task): number {
  * A contact's tasks (`mode="tasks"`) or reminders (`mode="reminders"`, follow-ups with a time),
  * with a quick form to add one and a tick to complete it.
  */
-export function LeadTasksTab({
+export function ContactTasksPanel({
   contactId,
   canEdit,
   mode,
@@ -122,7 +118,7 @@ export function LeadTasksTab({
     );
   };
 
-  const idPrefix = `lead-${mode}`;
+  const idPrefix = `contact-${mode}`;
 
   return (
     <div className="space-y-4">

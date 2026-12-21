@@ -1,4 +1,5 @@
 import {
+  ChevronDown,
   FileText,
   Flame,
   Inbox,
@@ -28,6 +29,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
@@ -38,7 +46,9 @@ import {
   enquiryStatusLabel,
   useLeadEnquiries,
   useRescoreContact,
+  useUpdateContact,
   useUpdateEnquiry,
+  type EnquiryPatchDto,
   type EnquiryStatus,
 } from '@/features/contacts';
 import { DAY, useCrmSnapshot } from '@/features/hub';
@@ -92,6 +102,8 @@ export default function LeadsPage() {
   // Leads belong to contacts: capturing one needs contacts.create, changing one contacts.edit.
   const canCreate = access.can('contacts', 'create');
   const canEdit = access.can('contacts', 'edit');
+  // Handing leads to someone else needs org-wide edit access, as on the contact form.
+  const canReassign = access.canAll('contacts', 'edit');
   const canViewSettings = access.can('settings', 'view');
   const { data: enquiries, contacts, isPending, error, refetch } = useLeadEnquiries();
   const { data: userList = [] } = useUsers();
@@ -102,7 +114,11 @@ export default function LeadsPage() {
   const [tab, setTab] = useState<LeadTab>('open');
   const [search, setSearch] = useState('');
   const [captureOpen, setCaptureOpen] = useState(false);
-  const [losing, setLosing] = useState<LeadRow | null>(null);
+  // Leads waiting for a lost reason: one from a row menu, or many from the bulk bar.
+  const [losing, setLosing] = useState<{ rows: LeadRow[]; done?: () => void } | null>(null);
+  const [bulkPending, setBulkPending] = useState(false);
+  const { mutateAsync: updateEnquiryAsync } = useUpdateEnquiry();
+  const { mutate: updateContact } = useUpdateContact();
   const [lostReason, setLostReason] = useState('');
   // The open lead popup, in the URL (?lead=id) so it can be linked to.
   const [searchParams, setSearchParams] = useSearchParams();
@@ -180,7 +196,7 @@ export default function LeadsPage() {
     const setStatus = (row: LeadRow, status: EnquiryStatus) => {
       if (status === 'lost') {
         setLostReason('');
-        setLosing(row);
+        setLosing({ rows: [row] });
         return;
       }
       updateEnquiry(
@@ -248,21 +264,100 @@ export default function LeadsPage() {
     return { count: ids.size, value };
   }, [rows, snapshot]);
 
+  /** Each contact's newest lead id: moving that lead's owner moves the contact too. */
+  const newestLeadIds = useMemo(() => {
+    const newest = new Map<string, LeadRow>();
+    for (const row of rows) {
+      const current = newest.get(row.contactId);
+      if (!current || row.seq > current.seq) newest.set(row.contactId, row);
+    }
+    return new Set([...newest.values()].map((row) => row.id));
+  }, [rows]);
+
+  /** Patches every selected lead, then reports how many changed and how many failed. */
+  const runBulk = async (
+    targets: LeadRow[],
+    patch: EnquiryPatchDto,
+    verb: string,
+    onSucceeded?: (row: LeadRow) => void,
+  ) => {
+    setBulkPending(true);
+    const results = await Promise.allSettled(
+      targets.map((row) => updateEnquiryAsync({ enquiry: row, patch }).then(() => row)),
+    );
+    setBulkPending(false);
+    let failed = 0;
+    for (const result of results) {
+      if (result.status === 'fulfilled') onSucceeded?.(result.value);
+      else failed++;
+    }
+    const done = targets.length - failed;
+    const noun = (count: number) => `${String(count)} lead${count === 1 ? '' : 's'}`;
+    if (failed === 0) toast.success(`${verb} ${noun(done)}.`);
+    else toast.warning(`${verb} ${noun(done)}; ${String(failed)} failed. Please retry.`);
+    return failed === 0;
+  };
+
+  const bulkSetStatus = (selected: LeadRow[], status: EnquiryStatus, clear: () => void) => {
+    const targets = selected.filter((row) => row.status !== status);
+    if (targets.length === 0) {
+      toast.info(`Those leads are already ${enquiryStatusLabel(status)}.`);
+      return;
+    }
+    if (status === 'lost') {
+      setLostReason('');
+      setLosing({ rows: targets, done: clear });
+      return;
+    }
+    void runBulk(targets, { status }, `Moved to ${enquiryStatusLabel(status)}:`).then(clear);
+  };
+
+  const bulkAssign = (selected: LeadRow[], ownerId: string | null, clear: () => void) => {
+    const targets = selected.filter((row) => row.ownerId !== ownerId);
+    const name = ownerId ? (users.get(ownerId)?.name ?? 'them') : null;
+    if (targets.length === 0) {
+      toast.info(name ? `Those leads are already with ${name}.` : 'Those leads are unassigned.');
+      return;
+    }
+    void runBulk(
+      targets,
+      { owner_id: ownerId === null ? null : Number(ownerId) },
+      name ? `Assigned to ${name}:` : 'Unassigned',
+      (row) => {
+        // The contact API keeps its owner when sent nothing: only send a real owner.
+        if (ownerId !== null && newestLeadIds.has(row.id))
+          updateContact({ id: row.contactId, body: { lead_owner_id: Number(ownerId) } });
+      },
+    ).then(clear);
+  };
+
   const confirmLost = () => {
     if (!losing) return;
-    const row = losing;
-    updateEnquiry(
-      { enquiry: row, patch: { status: 'lost', lost_reason: lostReason.trim() } },
-      {
-        onSuccess: () => {
-          toast.success(`${row.contact.fullName} · Lead #${String(row.seq)} marked as lost.`);
-          setLosing(null);
+    const { rows: targets, done } = losing;
+    const patch: EnquiryPatchDto = { status: 'lost', lost_reason: lostReason.trim() };
+    const single = targets.length === 1 ? targets[0] : undefined;
+    if (single) {
+      updateEnquiry(
+        { enquiry: single, patch },
+        {
+          onSuccess: () => {
+            toast.success(
+              `${single.contact.fullName} · Lead #${String(single.seq)} marked as lost.`,
+            );
+            setLosing(null);
+            done?.();
+          },
+          onError: (mutationError) => {
+            toast.error(errorMessage(mutationError, 'Couldn’t change this lead.'));
+          },
         },
-        onError: (mutationError) => {
-          toast.error(errorMessage(mutationError, 'Couldn’t change this lead.'));
-        },
-      },
-    );
+      );
+      return;
+    }
+    void runBulk(targets, patch, 'Marked as lost:').then(() => {
+      setLosing(null);
+      done?.();
+    });
   };
 
   return (
@@ -353,6 +448,64 @@ export default function LeadsPage() {
         onRowClick={(row) => {
           setOpenLead(row.id);
         }}
+        bulkActions={
+          canEdit
+            ? (selected, clear) => (
+                <>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="outline" size="sm" disabled={bulkPending}>
+                        Set status
+                        <ChevronDown aria-hidden />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent>
+                      {ENQUIRY_STATUSES.map((status) => (
+                        <DropdownMenuItem
+                          key={status.value}
+                          onSelect={() => {
+                            bulkSetStatus(selected, status.value, clear);
+                          }}
+                        >
+                          <Badge variant={status.variant}>{status.label}</Badge>
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                  {canReassign && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button variant="outline" size="sm" disabled={bulkPending}>
+                          Assign owner
+                          <ChevronDown aria-hidden />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent>
+                        {userList.map((user) => (
+                          <DropdownMenuItem
+                            key={user.id}
+                            onSelect={() => {
+                              bulkAssign(selected, user.id, clear);
+                            }}
+                          >
+                            {user.name}
+                          </DropdownMenuItem>
+                        ))}
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          onSelect={() => {
+                            bulkAssign(selected, null, clear);
+                          }}
+                        >
+                          Unassign
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
+                </>
+              )
+            : undefined
+        }
         toolbar={(table) => (
           <>
             <SearchInput value={search} onValueChange={setSearch} placeholder="Search leads…" />
@@ -447,7 +600,7 @@ export default function LeadsPage() {
         }}
         onLose={(row) => {
           setLostReason('');
-          setLosing(row);
+          setLosing({ rows: [row] });
         }}
       />
 
@@ -460,11 +613,14 @@ export default function LeadsPage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              Mark {losing?.contact.fullName} · Lead #{losing?.seq} as lost?
+              {losing && losing.rows.length > 1
+                ? `Mark ${String(losing.rows.length)} leads as lost?`
+                : `Mark ${losing?.rows[0]?.contact.fullName ?? ''} · Lead #${String(losing?.rows[0]?.seq ?? '')} as lost?`}
             </DialogTitle>
             <DialogDescription>
-              Only this lead closes. The contact stays, and if they ask again it becomes their next
-              lead.
+              {losing && losing.rows.length > 1
+                ? 'Only these leads close. Their contacts stay, and if they ask again it becomes their next lead.'
+                : 'Only this lead closes. The contact stays, and if they ask again it becomes their next lead.'}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
@@ -488,7 +644,7 @@ export default function LeadsPage() {
             >
               Cancel
             </Button>
-            <Button variant="destructive" disabled={updating} onClick={confirmLost}>
+            <Button variant="destructive" disabled={updating || bulkPending} onClick={confirmLost}>
               Mark as lost
             </Button>
           </DialogFooter>

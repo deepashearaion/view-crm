@@ -34,6 +34,11 @@ export function advancesByInvoice(
 
   const result = new Map<string, number>();
   for (const advance of advances) {
+    // Taken while creating an invoice: it belongs to that invoice.
+    if (advance.invoiceId) {
+      result.set(advance.invoiceId, (result.get(advance.invoiceId) ?? 0) + advance.amountPaise);
+      continue;
+    }
     const quote =
       advance.against === 'quote' && advance.quoteId
         ? byId.get(advance.quoteId)

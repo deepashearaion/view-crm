@@ -12,6 +12,8 @@ export function toAdvance(dto: AdvanceDto): Advance {
     enquirySeq: dto.enquiry_seq,
     quoteId: dto.quote_id === null ? null : String(dto.quote_id),
     against: dto.against,
+    invoiceId:
+      dto.invoice_id === null || dto.invoice_id === undefined ? null : String(dto.invoice_id),
     amountPaise: dto.amount_paise,
     method: dto.method,
     reference: dto.reference,

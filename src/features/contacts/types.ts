@@ -246,6 +246,8 @@ export interface EnquiryPatchDto {
   need?: string;
   notes?: string;
   lost_reason?: string;
+  /** null unassigns the lead. */
+  owner_id?: number | null;
 }
 
 export interface Enquiry {

@@ -52,6 +52,7 @@ mock('POST', '/api/advances', async ({ body }) => {
     enquiry_seq: input.enquiry_seq as number,
     quote_id: against === 'quote' ? (input.quote_id as number) : null,
     against,
+    invoice_id: positiveInt(input.invoice_id) ? (input.invoice_id as number) : null,
     amount_paise: input.amount_paise as number,
     method,
     reference: method === 'cash' ? '' : text(input.reference),

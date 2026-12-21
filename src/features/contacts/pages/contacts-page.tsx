@@ -37,25 +37,15 @@ import { paths } from '@/routes/paths';
 import { getContactColumns } from '../components/contact-columns';
 import { ContactFieldsDialog } from '../components/contact-fields-dialog';
 import { ContactSheet } from '../components/contact-sheet';
-import {
-  LEAD_SOURCES,
-  LEAD_STATUSES,
-  leadStatusById,
-  LIFECYCLE_STAGES,
-  lifecycleStageById,
-  TEMPERATURES,
-} from '../constants';
+import { ENQUIRY_STATUSES, enquiryStatusLabel, LEAD_SOURCES, TEMPERATURES } from '../constants';
 import { useContactFields, useContactFieldValues } from '../hooks/use-contact-fields';
 import { useBulkUpdateContacts, useContacts, useDeleteContacts } from '../hooks/use-contacts';
-import type { Contact } from '../types';
+import { useLeadEnquiries, useUpdateEnquiry } from '../hooks/use-enquiries';
+import type { Contact, Enquiry, EnquiryStatus } from '../types';
 
-const statusFacets: FacetOption[] = LEAD_STATUSES.map((status) => ({
-  value: String(status.id),
+const statusFacets: FacetOption[] = ENQUIRY_STATUSES.map((status) => ({
+  value: status.value,
   label: status.label,
-}));
-const lifecycleFacets: FacetOption[] = LIFECYCLE_STAGES.map((stage) => ({
-  value: stage.id,
-  label: stage.label,
 }));
 const temperatureFacets: FacetOption[] = TEMPERATURES.map((temperature) => ({
   value: temperature.id,
@@ -85,6 +75,19 @@ export default function ContactsPage({ createOnMount = false }: { createOnMount?
   const { data: customFields = [] } = useContactFields();
   const { data: fieldValues = {} } = useContactFieldValues();
   const [fieldsOpen, setFieldsOpen] = useState(false);
+  const { data: enquiries } = useLeadEnquiries();
+  const updateEnquiry = useUpdateEnquiry();
+  const [settingStatus, setSettingStatus] = useState(false);
+
+  /** Each contact's newest lead: its status is the one the list shows. */
+  const latestLeads = useMemo(() => {
+    const map = new Map<string, Enquiry>();
+    for (const enquiry of enquiries ?? []) {
+      const current = map.get(enquiry.contactId);
+      if (!current || enquiry.seq > current.seq) map.set(enquiry.contactId, enquiry);
+    }
+    return map;
+  }, [enquiries]);
 
   const [search, setSearch] = useState('');
   const [scope, setScope] = useState<Scope>('all');
@@ -103,10 +106,11 @@ export default function ContactsPage({ createOnMount = false }: { createOnMount?
     () =>
       contacts.filter(
         (contact) =>
-          (scope === 'all' || contact.leadOwnerId === myId) &&
+          (scope === 'all' ||
+            (latestLeads.get(contact.id)?.ownerId ?? contact.leadOwnerId) === myId) &&
           isWithinPreset(contact.createdAt, datePreset),
       ),
-    [contacts, scope, myId, datePreset],
+    [contacts, scope, myId, datePreset, latestLeads],
   );
 
   const columns = useMemo(
@@ -116,6 +120,7 @@ export default function ContactsPage({ createOnMount = false }: { createOnMount?
         companies,
         customFields,
         fieldValues,
+        latestLeads,
         onView: (contact) => {
           setSheetState({ mode: 'view', id: contact.id });
         },
@@ -128,7 +133,7 @@ export default function ContactsPage({ createOnMount = false }: { createOnMount?
         canEdit,
         canDelete,
       }),
-    [users, companies, customFields, fieldValues, setSheetState, canEdit, canDelete],
+    [users, companies, customFields, fieldValues, latestLeads, setSheetState, canEdit, canDelete],
   );
 
   const ownerFacets: FacetOption[] = userList.map((user) => ({ value: user.id, label: user.name }));
@@ -140,12 +145,23 @@ export default function ContactsPage({ createOnMount = false }: { createOnMount?
       { header: 'Email', value: (c) => c.email },
       { header: 'Mobile', value: (c) => c.mobile },
       { header: 'Alternate mobile', value: (c) => c.alternateMobile },
-      { header: 'Lead status', value: (c) => leadStatusById(c.leadStatusId)?.label },
-      { header: 'Lifecycle stage', value: (c) => lifecycleStageById(c.lifecycleStage)?.label },
+      {
+        header: 'Lead status',
+        value: (c) => {
+          const lead = latestLeads.get(c.id);
+          return lead ? enquiryStatusLabel(lead.status) : '';
+        },
+      },
       { header: 'Temperature', value: (c) => c.temperature ?? '' },
       { header: 'Score', value: (c) => (c.score === null ? '' : String(c.score)) },
       { header: 'Opted out', value: (c) => (c.optedOutAt ? formatDateTime(c.optedOutAt) : '') },
-      { header: 'Lead owner', value: (c) => (c.leadOwnerId ? users.get(c.leadOwnerId)?.name : '') },
+      {
+        header: 'Lead owner',
+        value: (c) => {
+          const ownerId = latestLeads.get(c.id)?.ownerId ?? c.leadOwnerId;
+          return ownerId ? users.get(ownerId)?.name : '';
+        },
+      },
       { header: 'Source', value: (c) => c.source },
       { header: 'Destination', value: (c) => c.destination },
       {
@@ -192,6 +208,27 @@ export default function ContactsPage({ createOnMount = false }: { createOnMount?
         },
       },
     );
+  };
+
+  /** Sets the status of each selected contact's newest lead. */
+  const setLatestLeadStatus = (rows: Contact[], status: EnquiryStatus, done: () => void) => {
+    const leads = rows
+      .map((row) => latestLeads.get(row.id))
+      .filter((lead): lead is Enquiry => lead !== undefined && lead.status !== status);
+    setSettingStatus(true);
+    void Promise.allSettled(
+      leads.map((enquiry) => updateEnquiry.mutateAsync({ enquiry, patch: { status } })),
+    ).then((results) => {
+      setSettingStatus(false);
+      const failed = results.filter((result) => result.status === 'rejected').length;
+      if (failed === 0)
+        toast.success(`${String(rows.length)} contacts now ${enquiryStatusLabel(status)}.`);
+      else
+        toast.warning(
+          `Updated ${String(leads.length - failed)} leads; ${String(failed)} failed. Please retry.`,
+        );
+      done();
+    });
   };
 
   return (
@@ -291,11 +328,6 @@ export default function ContactsPage({ createOnMount = false }: { createOnMount?
               options={statusFacets}
             />
             <DataTableFacetedFilter
-              column={table.getColumn('lifecycle')}
-              title="Stage"
-              options={lifecycleFacets}
-            />
-            <DataTableFacetedFilter
               column={table.getColumn('temperature')}
               title="Temperature"
               options={temperatureFacets}
@@ -317,17 +349,17 @@ export default function ContactsPage({ createOnMount = false }: { createOnMount?
             {canEdit && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="outline" size="sm" disabled={bulkUpdate.isPending}>
-                    Set status
+                  <Button variant="outline" size="sm" disabled={settingStatus}>
+                    Set lead status
                     <ChevronDown aria-hidden />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent>
-                  {LEAD_STATUSES.map((status) => (
+                  {ENQUIRY_STATUSES.map((status) => (
                     <DropdownMenuItem
-                      key={status.id}
+                      key={status.value}
                       onSelect={() => {
-                        updateMany(rows, { lead_status_id: status.id }, 'Updated', clear);
+                        setLatestLeadStatus(rows, status.value, clear);
                       }}
                     >
                       {status.label}
@@ -350,6 +382,15 @@ export default function ContactsPage({ createOnMount = false }: { createOnMount?
                       key={user.id}
                       onSelect={() => {
                         updateMany(rows, { lead_owner_id: Number(user.id) }, 'Reassigned', clear);
+                        // The list shows the newest lead's owner: move those leads too.
+                        for (const row of rows) {
+                          const lead = latestLeads.get(row.id);
+                          if (lead && lead.ownerId !== user.id)
+                            updateEnquiry.mutate({
+                              enquiry: lead,
+                              patch: { owner_id: Number(user.id) },
+                            });
+                        }
                       }}
                     >
                       {user.name}

@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { FileCheck2, Plus, Save, Settings2, Trash2, X } from 'lucide-react';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Controller,
   useFieldArray,
@@ -21,17 +21,29 @@ import { FormTextarea } from '@/components/form/form-textarea';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
-import { useContacts, type Contact } from '@/features/contacts';
+import { Input } from '@/components/ui/input';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import { useContacts, useLeadEnquiries, type Contact } from '@/features/contacts';
 import { useDeals, type Deal } from '@/features/deals';
 import type { Product } from '@/features/products';
 import {
+  advancesByInvoice,
   lineTaxable,
   linesWithOverallDiscount,
+  useAdvances,
   useQuotes,
+  useRecordAdvance,
+  type AdvanceMethod,
   type Quote,
   type QuoteLine,
 } from '@/features/quotes';
-import { bpToPercent, formatPaise, rupeesToPaise } from '@/lib/format';
+import { bpToPercent, formatPaise, rupeesToPaise, toIstDate } from '@/lib/format';
 import { fieldReasonMessage, isHttpError } from '@/services';
 
 import { invoiceErrorMessage, isStaleInvoiceError } from '../api/errors';
@@ -50,6 +62,7 @@ import {
   GST_STATES,
   gstStateName,
   invoicePaths,
+  PAYMENT_METHODS,
 } from '../constants';
 import type { InvoiceActions } from '../hooks/use-invoice-actions';
 import { useCreateInvoice, useUpdateInvoice } from '../hooks/use-invoices';
@@ -68,6 +81,15 @@ import { RecordCombobox, type ComboboxItem } from './record-combobox';
 
 const FORM_ID = 'invoice-form';
 const FIX_MESSAGE = 'Needed to issue this invoice.';
+const AMOUNT = /^\d+(\.\d{1,2})?$/;
+
+/** An advance typed in while creating an invoice, recorded once the draft is saved. */
+interface AdvanceInput {
+  amount: string;
+  method: AdvanceMethod;
+  reference: string;
+  paidOn: string;
+}
 
 const stateOptions: SelectOption[] = GST_STATES.map((state) => ({
   value: state.code,
@@ -77,12 +99,6 @@ const rateOptions: SelectOption[] = GST_RATES_BP.map((bp) => ({
   value: String(bp),
   label: `${bpToPercent(bp)}%`,
 }));
-
-const DEAL_STATUS_LABELS: Record<Deal['status'], string> = {
-  open: 'Open',
-  won: 'Won',
-  lost: 'Lost',
-};
 
 const isBlankLine = (line: InvoiceLineFormValues) =>
   !line.description.trim() && !line.unitPrice.trim();
@@ -212,6 +228,19 @@ export function InvoiceEditor({
   const contacts = useMemo(() => contactsQuery.data ?? [], [contactsQuery.data]);
   const deals = useMemo(() => dealsQuery.data ?? [], [dealsQuery.data]);
   const createInvoice = useCreateInvoice();
+  const recordAdvance = useRecordAdvance();
+  const { data: enquiries } = useLeadEnquiries();
+  const advancesQuery = useAdvances({ enabled: isCreate });
+  const [advance, setAdvance] = useState<AdvanceInput>(() => ({
+    amount: '',
+    method: 'upi',
+    reference: '',
+    paidOn: toIstDate(new Date()),
+  }));
+  const [advanceProblem, setAdvanceProblem] = useState('');
+  const advanceText = advance.amount.trim();
+  const advancePaise =
+    AMOUNT.test(advanceText) && Number(advanceText) > 0 ? rupeesToPaise(Number(advanceText)) : 0;
   const updateInvoice = useUpdateInvoice();
   const mutation = isCreate ? createInvoice : updateInvoice;
 
@@ -308,15 +337,6 @@ export function InvoiceEditor({
     if (deal && id && deal.contactId !== id) form.setValue('dealId', '', { shouldDirty: true });
   };
 
-  const pickDeal = (id: string) => {
-    form.setValue('dealId', id, { shouldDirty: true });
-    const deal = deals.find((item) => item.id === id);
-    if (!deal) return;
-    if (deal.contactId && deal.contactId !== form.getValues('contactId'))
-      pickContact(deal.contactId);
-    if (form.getValues('lines').every(isBlankLine)) lines.replace([dealLine(deal, profile)]);
-  };
-
   const addProduct = (product: Product) => {
     const pricesIncludeGst = form.getValues('pricesIncludeGst');
     const rateBp = Math.round(product.taxPercent * 100);
@@ -355,10 +375,19 @@ export function InvoiceEditor({
   const save = (afterSave?: (saved: Invoice) => void) =>
     form.handleSubmit((values) => {
       if (!invoice) {
+        const problem = checkAdvance(values);
+        setAdvanceProblem(problem);
+        if (problem) return;
         createInvoice.mutate(formValuesToCreateDto(values), {
           onSuccess: (created) => {
-            toast.success('Draft invoice saved.');
-            onCreated(created);
+            if (advancePaise === 0) {
+              toast.success('Draft invoice saved.');
+              onCreated(created);
+              return;
+            }
+            void saveAdvance(created, values).then(() => {
+              onCreated(created);
+            });
           },
           onError,
         });
@@ -377,6 +406,53 @@ export function InvoiceEditor({
       );
     });
 
+  /** Why the advance can't be recorded, or '' when it can (or none was entered). */
+  const checkAdvance = (values: InvoiceFormOutput): string => {
+    if (!advanceText) return '';
+    if (advancePaise === 0) return 'Enter the advance amount in rupees, e.g. 5000.';
+    if (!values.contactId) return 'Pick a contact so the advance is recorded against them.';
+    if (advance.paidOn > toIstDate(new Date())) return 'The advance date can’t be in the future.';
+    const interState = Boolean(
+      values.placeOfSupply && sellerState && values.placeOfSupply !== sellerState,
+    );
+    const { totalPaise } = estimateInvoice(values.lines, {
+      pricesIncludeGst: values.pricesIncludeGst,
+      interState,
+    });
+    if (advancePaise > totalPaise)
+      return `The advance can’t be more than the invoice total (${formatPaise(totalPaise)}).`;
+    return '';
+  };
+
+  /** Records the advance against the new invoice (and its quote or the contact's newest lead). */
+  const saveAdvance = async (created: Invoice, values: InvoiceFormOutput) => {
+    const contactLeads = (enquiries ?? []).filter((item) => item.contactId === values.contactId);
+    const seq =
+      sourceQuote?.contactId === values.contactId && sourceQuote.enquirySeq !== null
+        ? sourceQuote.enquirySeq
+        : Math.max(1, ...contactLeads.map((item) => item.seq));
+    const onQuote = sourceQuote?.contactId === values.contactId;
+    try {
+      await recordAdvance.mutateAsync({
+        contact_id: Number(values.contactId),
+        enquiry_seq: seq,
+        quote_id: onQuote ? Number(sourceQuote.id) : null,
+        against: onQuote ? 'quote' : 'lead',
+        invoice_id: Number(created.id),
+        amount_paise: advancePaise,
+        method: advance.method,
+        reference: advance.method === 'cash' ? '' : advance.reference.trim(),
+        paid_on: advance.paidOn,
+        note: 'Taken when the invoice was created.',
+      });
+      toast.success(`Draft invoice saved with an advance of ${formatPaise(advancePaise)}.`);
+    } catch (error) {
+      toast.warning('The draft was saved, but the advance couldn’t be recorded.', {
+        description: error instanceof Error ? error.message : undefined,
+      });
+    }
+  };
+
   const issue = () => {
     if (!invoice) return;
     if (isDirty) void save(actions.issue)();
@@ -393,32 +469,15 @@ export function InvoiceEditor({
       })),
     [contacts],
   );
-  const contactNames = useMemo(
-    () => new Map(contacts.map((contact) => [contact.id, contact.fullName])),
-    [contacts],
-  );
-  const dealItems = useMemo<ComboboxItem[]>(
-    () =>
-      deals
-        .filter((deal) => !contactId || deal.contactId === contactId)
-        .sort(
-          (a, b) =>
-            Number(b.status === 'won') - Number(a.status === 'won') ||
-            b.updatedAt.localeCompare(a.updatedAt),
-        )
-        .map((deal) => ({
-          value: deal.id,
-          label: deal.title,
-          hint: [
-            DEAL_STATUS_LABELS[deal.status],
-            formatPaise(deal.valuePaise),
-            deal.contactId ? contactNames.get(deal.contactId) : undefined,
-          ]
-            .filter(Boolean)
-            .join(' · '),
-        })),
-    [deals, contactId, contactNames],
-  );
+  /** Advance already taken on the quote being invoiced: it is deducted once the quote is billed. */
+  const earlierAdvancePaise = useMemo(() => {
+    if (!sourceQuote || !advancesQuery.data || !quotesQuery.data) return 0;
+    const pretend = quotesQuery.data.map((quote) =>
+      quote.id === sourceQuote.id && !quote.invoiceId ? { ...quote, invoiceId: 'new' } : quote,
+    );
+    return advancesByInvoice(pretend, advancesQuery.data).get(sourceQuote.invoiceId ?? 'new') ?? 0;
+  }, [sourceQuote, advancesQuery.data, quotesQuery.data]);
+  const methodInfo = PAYMENT_METHODS.find((entry) => entry.value === advance.method);
 
   const gstinState = GSTIN_PATTERN.test(billToGstin.trim().toUpperCase())
     ? billToGstin.trim().slice(0, 2)
@@ -428,7 +487,7 @@ export function InvoiceEditor({
   const sellerState = profile?.stateCode ?? '';
   const linesError = form.formState.errors.lines;
 
-  const busy = mutation.isPending;
+  const busy = mutation.isPending || recordAdvance.isPending;
 
   return (
     <div className="mx-auto w-full max-w-[1400px] space-y-6 p-4 sm:p-6">
@@ -531,8 +590,8 @@ export function InvoiceEditor({
               <CardTitle>Customer</CardTitle>
               <CardDescription>
                 {isCreate
-                  ? 'Pick a contact or deal to fill in the bill-to details.'
-                  : 'The contact and deal can’t be changed after the invoice is created.'}
+                  ? 'Pick a contact to fill in the bill-to details.'
+                  : 'The contact can’t be changed after the invoice is created.'}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -554,30 +613,6 @@ export function InvoiceEditor({
                         invalid={fieldState.invalid}
                         disabled={!isCreate}
                       />
-                      {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
-                    </Field>
-                  )}
-                />
-                <Controller
-                  control={form.control}
-                  name="dealId"
-                  render={({ field, fieldState }) => (
-                    <Field data-invalid={fieldState.invalid}>
-                      <FieldLabel htmlFor="field-dealId">Deal</FieldLabel>
-                      <RecordCombobox
-                        id="field-dealId"
-                        items={dealItems}
-                        value={field.value}
-                        onValueChange={pickDeal}
-                        placeholder={dealsQuery.isPending ? 'Loading deals…' : 'No deal'}
-                        searchPlaceholder="Search deals…"
-                        emptyText={contactId ? 'No deals for this contact.' : 'No deals found.'}
-                        invalid={fieldState.invalid}
-                        disabled={!isCreate}
-                      />
-                      {isCreate && (
-                        <FieldDescription>A deal can have only one invoice.</FieldDescription>
-                      )}
                       {fieldState.invalid && <FieldError errors={[fieldState.error]} />}
                     </Field>
                   )}
@@ -720,6 +755,99 @@ export function InvoiceEditor({
             </CardContent>
           </Card>
 
+          {isCreate && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Advance received</CardTitle>
+                <CardDescription>
+                  Money the customer already paid. It’s deducted from the balance due once the
+                  invoice is issued. Leave empty if there was none.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {earlierAdvancePaise > 0 && (
+                  <InlineAlert tone="info">
+                    {formatPaise(earlierAdvancePaise)} was already taken against{' '}
+                    {sourceQuote?.number ?? 'this quote'} and is deducted automatically. Only enter
+                    a new advance here.
+                  </InlineAlert>
+                )}
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field data-invalid={Boolean(advanceProblem)}>
+                    <FieldLabel htmlFor="advance-amount">Advance amount (₹)</FieldLabel>
+                    <Input
+                      id="advance-amount"
+                      inputMode="decimal"
+                      placeholder="e.g. 5000"
+                      value={advance.amount}
+                      aria-invalid={Boolean(advanceProblem)}
+                      onChange={(event) => {
+                        setAdvance((current) => ({ ...current, amount: event.target.value }));
+                        setAdvanceProblem('');
+                      }}
+                    />
+                    {!contactId && advanceText && (
+                      <FieldDescription>
+                        Pick a contact above: the advance is recorded against them.
+                      </FieldDescription>
+                    )}
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="advance-method">Paid by</FieldLabel>
+                    <Select
+                      value={advance.method}
+                      onValueChange={(value) => {
+                        setAdvance((current) => ({ ...current, method: value as AdvanceMethod }));
+                      }}
+                    >
+                      <SelectTrigger id="advance-method" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {PAYMENT_METHODS.map((entry) => (
+                          <SelectItem key={entry.value} value={entry.value}>
+                            {entry.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="advance-paid-on">Paid on</FieldLabel>
+                    <Input
+                      id="advance-paid-on"
+                      type="date"
+                      max={toIstDate(new Date())}
+                      value={advance.paidOn}
+                      onChange={(event) => {
+                        setAdvance((current) => ({ ...current, paidOn: event.target.value }));
+                        setAdvanceProblem('');
+                      }}
+                    />
+                  </Field>
+                  {methodInfo?.reference && (
+                    <Field>
+                      <FieldLabel htmlFor="advance-reference">{methodInfo.reference}</FieldLabel>
+                      <Input
+                        id="advance-reference"
+                        placeholder="Optional"
+                        value={advance.reference}
+                        onChange={(event) => {
+                          setAdvance((current) => ({ ...current, reference: event.target.value }));
+                        }}
+                      />
+                    </Field>
+                  )}
+                </div>
+                {advanceProblem && (
+                  <p role="alert" className="text-sm text-destructive">
+                    {advanceProblem}
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
           <Card>
             <CardHeader>
               <CardTitle>Terms</CardTitle>
@@ -753,6 +881,7 @@ export function InvoiceEditor({
             invoice={invoice}
             isDirty={isDirty}
             sellerState={sellerState}
+            advancePaise={isCreate ? advancePaise + earlierAdvancePaise : 0}
           />
           <Card size="sm">
             <CardHeader>
@@ -872,10 +1001,12 @@ interface SummaryCardProps {
   invoice?: Invoice;
   isDirty: boolean;
   sellerState: string;
+  /** Advance to deduct, shown as the balance due under the totals. */
+  advancePaise: number;
 }
 
 /** Saved server totals when the form matches the draft; otherwise a live estimate. */
-function SummaryCard({ control, invoice, isDirty, sellerState }: SummaryCardProps) {
+function SummaryCard({ control, invoice, isDirty, sellerState, advancePaise }: SummaryCardProps) {
   const [lines, pricesIncludeGst, placeOfSupply] = useWatch({
     control,
     name: ['lines', 'pricesIncludeGst', 'placeOfSupply'],
@@ -899,6 +1030,18 @@ function SummaryCard({ control, invoice, isDirty, sellerState }: SummaryCardProp
           <InvoiceTotals {...invoice} interState={invoice.interState} />
         ) : (
           <InvoiceTotals {...estimate} interState={interState} />
+        )}
+        {advancePaise > 0 && (
+          <dl className="space-y-1.5 border-t pt-3 text-sm tabular-nums">
+            <div className="flex justify-between gap-2">
+              <dt className="text-muted-foreground">Advance received</dt>
+              <dd>−{formatPaise(advancePaise)}</dd>
+            </div>
+            <div className="flex justify-between gap-2 font-medium">
+              <dt>Balance due</dt>
+              <dd>{formatPaise(Math.max(0, estimate.totalPaise - advancePaise))}</dd>
+            </div>
+          </dl>
         )}
         {!placeOfSupply && (
           <p className="text-xs text-muted-foreground">

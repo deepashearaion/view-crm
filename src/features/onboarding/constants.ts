@@ -153,6 +153,9 @@ export const invoicePaths = {
     `${paths.invoices}/settings?fix=${encodeURIComponent(fields.join(','))}`,
   /** New invoice prefilled from a deal. */
   createForDeal: (dealId: string) => `${paths.invoices}/new?deal=${encodeURIComponent(dealId)}`,
+  /** New invoice billed to a contact. */
+  createForContact: (contactId: string) =>
+    `${paths.invoices}/new?contact=${encodeURIComponent(contactId)}`,
   /** New invoice prefilled from an accepted quote (contact, lines, notes). */
   createForQuote: (quoteId: string) => `${paths.invoices}/new?quote=${encodeURIComponent(quoteId)}`,
 };

@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Mail, Pencil, Phone, RefreshCw, Trash2 } from 'lucide-react';
+import { ChevronDown, Pencil, RefreshCw, Trash2 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useForm, type FieldPath } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -9,13 +9,6 @@ import { ConfirmDialog } from '@/components/feedback/confirm-dialog';
 import { InlineAlert } from '@/components/feedback/inline-alert';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import {
   Dialog,
   DialogContent,
@@ -30,19 +23,20 @@ import { useAccess, useUserLookup } from '@/features/auth';
 import { useCompanyLookup } from '@/features/companies';
 import { ContactCallsPanel, ContactFilesPanel, useContactRecordCounts } from '@/features/extras';
 import { ContactQuotesPanel, useQuotes } from '@/features/quotes';
+import { ContactTasksPanel, useTasks } from '@/features/tasks';
 import type { RecordSheetState } from '@/hooks/use-record-sheet-state';
+import { mailtoHref, telHref } from '@/lib/contact-links';
 import { formatDateTime } from '@/lib/format';
 import { applyProblem, errorMessage } from '@/services';
 
 import { contactToFormValues, formValuesToDto, formValuesToLead } from '../api/form-mapping';
 import { leadErrorMessage } from '../api/lead-intake';
-import { LIFECYCLE_STAGES, temperatureLabel } from '../constants';
+import { temperatureLabel } from '../constants';
 import {
   useContact,
   useCreateLead,
   useDeleteContacts,
   useRescoreContact,
-  useSetLifecycleStage,
   useUpdateContact,
   type CreateLeadResult,
 } from '../hooks/use-contacts';
@@ -51,15 +45,18 @@ import {
   useContactFieldValues,
   useSaveContactFieldValues,
 } from '../hooks/use-contact-fields';
+import { useContactMoney } from '../hooks/use-contact-money';
 import { useLeadEnquiries } from '../hooks/use-enquiries';
 import { contactFormSchema } from '../schemas';
-import type { Contact, ContactFormOutput, ContactFormValues, LifecycleStage } from '../types';
+import type { Contact, ContactFormOutput, ContactFormValues } from '../types';
 
-import { LifecycleStageBadge, OptedOutBadge, TemperatureBadge } from './contact-badges';
+import { OptedOutBadge, TemperatureBadge } from './contact-badges';
 import { ContactForm } from './contact-form';
+import { ContactInvoicesPanel } from './contact-invoices-panel';
 import { ContactLeadsPanel } from './contact-leads-panel';
+import { ContactReachButtons } from './contact-reach-buttons';
+import { ContactPaymentsPanel } from './contact-payments-panel';
 import { ContactTimeline } from './contact-timeline';
-import { LeadStatusBadge } from './lead-status-badge';
 
 export type ContactSheetState = RecordSheetState;
 
@@ -85,11 +82,12 @@ const FIELD_MAP: Record<string, FieldPath<ContactFormValues>> = {
   notes: 'notes',
 };
 
+/** One label/value pair in the header's contact summary; empty values show a dash. */
 function Detail({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[8rem_1fr] items-center gap-3 py-2 text-sm">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 break-words">
+    <div className="min-w-0">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="truncate text-sm">
         {children === '' || children === null || children === undefined ? (
           <span className="text-muted-foreground">—</span>
         ) : (
@@ -100,68 +98,54 @@ function Detail({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function LifecycleStageSelect({ contact }: { contact: Contact }) {
-  const setStage = useSetLifecycleStage();
-  return (
-    <Select
-      value={contact.lifecycleStage}
-      disabled={setStage.isPending}
-      onValueChange={(value) => {
-        setStage.mutate(
-          { id: contact.id, stage: value as LifecycleStage },
-          {
-            onSuccess: (updated) => {
-              toast.success(
-                `Lifecycle stage set to ${LIFECYCLE_STAGES.find((s) => s.id === updated.lifecycleStage)?.label ?? updated.lifecycleStage}.`,
-              );
-            },
-            onError: (error) => {
-              toast.error(errorMessage(error, 'Couldn’t change the lifecycle stage.'));
-            },
-          },
-        );
-      }}
-    >
-      <SelectTrigger size="sm" aria-label="Lifecycle stage">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {LIFECYCLE_STAGES.map((stage) => (
-          <SelectItem key={stage.id} value={stage.id}>
-            <LifecycleStageBadge stage={stage.id} />
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
-}
-
-function ContactDetails({ contact, canEdit }: { contact: Contact; canEdit: boolean }) {
+/** The contact's details, quick actions, notes and custom fields, shown in the sheet header. */
+function ContactSummary({ contact, canEdit }: { contact: Contact; canEdit: boolean }) {
   const users = useUserLookup();
   const companies = useCompanyLookup();
   const rescore = useRescoreContact();
   const { data: customFields = [] } = useContactFields();
   const { data: fieldValues } = useContactFieldValues();
+  const [showMore, setShowMore] = useState(false);
   const values = fieldValues?.[contact.id] ?? {};
+  const hasMore = Boolean(contact.notes) || customFields.length > 0;
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap gap-2">
-        {contact.mobile && (
-          <Button variant="outline" size="sm" asChild>
-            <a href={`tel:${contact.mobile.replace(/\s/g, '')}`}>
-              <Phone aria-hidden />
-              Call
+    <div className="space-y-3 text-left">
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 sm:grid-cols-4">
+        <Detail label="Email">
+          {contact.email && (
+            <a href={mailtoHref(contact.email)} className="hover:underline" title={contact.email}>
+              {contact.email}
             </a>
-          </Button>
-        )}
-        {contact.email && (
-          <Button variant="outline" size="sm" asChild>
-            <a href={`mailto:${contact.email}`}>
-              <Mail aria-hidden />
-              Email
+          )}
+        </Detail>
+        <Detail label="Mobile">
+          {contact.mobile && (
+            <a href={telHref(contact.mobile)} className="hover:underline">
+              {contact.mobile}
             </a>
-          </Button>
-        )}
+          )}
+        </Detail>
+        <Detail label="Alternate">{contact.alternateMobile}</Detail>
+        <Detail label="Lead owner">
+          <UserChip name={contact.leadOwnerId ? users.get(contact.leadOwnerId)?.name : undefined} />
+        </Detail>
+        <Detail label="Source">{contact.source}</Detail>
+        <Detail label="Destination">{contact.destination}</Detail>
+        <Detail label="Company">
+          {contact.companyId === null
+            ? ''
+            : (companies.get(String(contact.companyId))?.name ?? `#${String(contact.companyId)}`)}
+        </Detail>
+        <Detail label="Marketing">
+          {contact.optedOutAt ? `Opted out ${formatDateTime(contact.optedOutAt)}` : 'Subscribed'}
+        </Detail>
+      </dl>
+      <div className="flex flex-wrap items-center gap-2">
+        <ContactReachButtons
+          name={contact.fullName}
+          mobile={contact.mobile}
+          email={contact.email}
+        />
         {canEdit && (
           <Button
             variant="outline"
@@ -184,57 +168,47 @@ function ContactDetails({ contact, canEdit }: { contact: Contact; canEdit: boole
             Re-score
           </Button>
         )}
+        {hasMore && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="ml-auto text-muted-foreground"
+            aria-expanded={showMore}
+            onClick={() => {
+              setShowMore((open) => !open);
+            }}
+          >
+            {showMore ? 'Hide' : 'More'} details
+            <ChevronDown
+              aria-hidden
+              className={showMore ? 'rotate-180 transition-transform' : 'transition-transform'}
+            />
+          </Button>
+        )}
       </div>
-      <dl className="divide-y">
-        <Detail label="Lifecycle stage">
-          {canEdit ? (
-            <LifecycleStageSelect contact={contact} />
-          ) : (
-            <LifecycleStageBadge stage={contact.lifecycleStage} />
+      {showMore && (
+        <div className="max-h-48 space-y-3 overflow-y-auto">
+          {contact.notes && (
+            <section className="space-y-1">
+              <h3 className="text-xs text-muted-foreground">Notes</h3>
+              <p className="rounded-lg bg-muted/50 p-2.5 text-sm whitespace-pre-wrap">
+                {contact.notes}
+              </p>
+            </section>
           )}
-        </Detail>
-        <Detail label="Lead score">
-          <TemperatureBadge contact={contact} />
-        </Detail>
-        <Detail label="Email">{contact.email}</Detail>
-        <Detail label="Mobile">{contact.mobile}</Detail>
-        <Detail label="Alternate">{contact.alternateMobile}</Detail>
-        <Detail label="Lead owner">
-          <UserChip name={contact.leadOwnerId ? users.get(contact.leadOwnerId)?.name : undefined} />
-        </Detail>
-        <Detail label="Source">{contact.source}</Detail>
-        <Detail label="Destination">{contact.destination}</Detail>
-        <Detail label="Company">
-          {contact.companyId === null
-            ? ''
-            : (companies.get(String(contact.companyId))?.name ?? `#${String(contact.companyId)}`)}
-        </Detail>
-        <Detail label="Marketing">
-          {contact.optedOutAt ? `Opted out ${formatDateTime(contact.optedOutAt)}` : 'Subscribed'}
-        </Detail>
-        <Detail label="Created">{formatDateTime(contact.createdAt)}</Detail>
-        <Detail label="Modified">{formatDateTime(contact.updatedAt)}</Detail>
-      </dl>
-      {contact.notes && (
-        <section className="space-y-1.5">
-          <h3 className="text-sm font-medium">Notes</h3>
-          <p className="rounded-lg bg-muted/50 p-3 text-sm whitespace-pre-wrap">{contact.notes}</p>
-        </section>
-      )}
-      {customFields.length > 0 && (
-        <section className="space-y-1.5">
-          <h3 className="text-sm font-medium">Custom fields</h3>
-          <dl className="divide-y rounded-lg border px-3">
-            {customFields.map((field) => {
-              const value = values[field.id];
-              return (
-                <Detail key={field.id} label={field.label}>
-                  {typeof value === 'boolean' ? (value ? 'Yes' : 'No') : value}
-                </Detail>
-              );
-            })}
-          </dl>
-        </section>
+          {customFields.length > 0 && (
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 sm:grid-cols-4">
+              {customFields.map((field) => {
+                const value = values[field.id];
+                return (
+                  <Detail key={field.id} label={field.label}>
+                    {typeof value === 'boolean' ? (value ? 'Yes' : 'No') : value}
+                  </Detail>
+                );
+              })}
+            </dl>
+          )}
+        </div>
       )}
     </div>
   );
@@ -263,17 +237,22 @@ function TabCount({ value }: { value: number | undefined }) {
   );
 }
 
-/** Details, activity timeline, and the contact's files and calls. */
+/** The contact's leads, quotes, money, tasks, activity timeline, files and calls. */
 function ContactViewTabs({ contact, canEdit }: { contact: Contact; canEdit: boolean }) {
   const counts = useContactRecordCounts(contact);
   const { data: enquiries } = useLeadEnquiries();
   const { data: quotes } = useQuotes();
+  const { data: tasks } = useTasks();
+  const money = useContactMoney(contact.id);
   const leadCount = enquiries?.filter((enquiry) => enquiry.contactId === contact.id).length;
   const quoteCount = quotes?.filter((quote) => quote.contactId === contact.id).length;
+  const openTaskCount = tasks?.filter(
+    (task) => task.contactId === contact.id && task.status === 'open' && task.type !== 'follow_up',
+  ).length;
+  const paymentCount = money.payments.length + money.advances.length;
   return (
-    <Tabs defaultValue="details" className="gap-4">
+    <Tabs defaultValue="leads" className="gap-4">
       <TabsList className="max-w-full flex-wrap">
-        <TabsTrigger value="details">Details</TabsTrigger>
         <TabsTrigger value="leads" className="gap-1.5">
           Leads
           <TabCount value={leadCount} />
@@ -281,6 +260,18 @@ function ContactViewTabs({ contact, canEdit }: { contact: Contact; canEdit: bool
         <TabsTrigger value="quotes" className="gap-1.5">
           Quotes
           <TabCount value={quoteCount} />
+        </TabsTrigger>
+        <TabsTrigger value="invoices" className="gap-1.5">
+          Invoices
+          <TabCount value={money.invoices.length} />
+        </TabsTrigger>
+        <TabsTrigger value="payments" className="gap-1.5">
+          Payments
+          <TabCount value={paymentCount} />
+        </TabsTrigger>
+        <TabsTrigger value="tasks" className="gap-1.5">
+          Tasks
+          <TabCount value={openTaskCount} />
         </TabsTrigger>
         <TabsTrigger value="activity">Activity</TabsTrigger>
         <TabsTrigger value="files" className="gap-1.5">
@@ -292,14 +283,20 @@ function ContactViewTabs({ contact, canEdit }: { contact: Contact; canEdit: bool
           <TabCount value={counts.calls} />
         </TabsTrigger>
       </TabsList>
-      <TabsContent value="details">
-        <ContactDetails contact={contact} canEdit={canEdit} />
-      </TabsContent>
       <TabsContent value="leads">
         <ContactLeadsPanel contactId={contact.id} canEdit={canEdit} />
       </TabsContent>
       <TabsContent value="quotes">
         <ContactQuotesPanel contactId={contact.id} canEdit={canEdit} />
+      </TabsContent>
+      <TabsContent value="invoices">
+        <ContactInvoicesPanel contactId={contact.id} />
+      </TabsContent>
+      <TabsContent value="payments">
+        <ContactPaymentsPanel contactId={contact.id} />
+      </TabsContent>
+      <TabsContent value="tasks">
+        <ContactTasksPanel contactId={contact.id} canEdit={canEdit} mode="tasks" />
       </TabsContent>
       <TabsContent value="activity">
         <ContactTimeline contactId={contact.id} canEdit={canEdit} />
@@ -388,6 +385,18 @@ export function ContactSheet({ state, onStateChange }: ContactSheetProps) {
     );
   };
 
+  /** Shows why the form didn't save, even when the field at fault isn't on screen. */
+  const onInvalid = (errors: Record<string, unknown>) => {
+    const first = Object.values(errors).find(
+      (entry): entry is { message?: unknown } => typeof entry === 'object' && entry !== null,
+    );
+    const message =
+      typeof first?.message === 'string' && first.message
+        ? first.message
+        : 'Some fields need attention.';
+    toast.error('Couldn’t save the contact.', { description: message });
+  };
+
   const onSubmit = form.handleSubmit((values) => {
     if (state.mode === 'create') {
       createLead.mutate(formValuesToLead(values), {
@@ -400,8 +409,11 @@ export function ContactSheet({ state, onStateChange }: ContactSheetProps) {
       });
     } else if (state.mode === 'edit') {
       const body = formValuesToDto(values);
-      // Without org-wide edit access the owner can't change: leave it untouched.
-      if (!canReassign) delete body.lead_owner_id;
+      // Lead details are edited on each lead, not here: leave them untouched.
+      delete body.lead_status_id;
+      delete body.lead_owner_id;
+      delete body.source;
+      delete body.destination;
       updateContact.mutate(
         { id: state.id, body },
         {
@@ -414,7 +426,7 @@ export function ContactSheet({ state, onStateChange }: ContactSheetProps) {
         },
       );
     }
-  });
+  }, onInvalid);
 
   const handleDelete = () => {
     if (!contactId) return;
@@ -450,7 +462,6 @@ export function ContactSheet({ state, onStateChange }: ContactSheetProps) {
               <DialogTitle className="text-lg">{title}</DialogTitle>
               {contact && !isEditing && (
                 <>
-                  <LeadStatusBadge statusId={contact.leadStatusId} />
                   {contact.temperature && <TemperatureBadge contact={contact} />}
                   <OptedOutBadge optedOutAt={contact.optedOutAt} />
                 </>
@@ -462,9 +473,14 @@ export function ContactSheet({ state, onStateChange }: ContactSheetProps) {
                 : isEditing
                   ? 'Update the contact’s details.'
                   : contact
-                    ? `Added ${formatDateTime(contact.createdAt)}`
+                    ? `Added ${formatDateTime(contact.createdAt)} · Updated ${formatDateTime(contact.updatedAt)}`
                     : ' '}
             </DialogDescription>
+            {contact && !isEditing && state.mode !== 'create' && (
+              <div className="pt-3">
+                <ContactSummary key={contact.id} contact={contact} canEdit={canEdit} />
+              </div>
+            )}
           </DialogHeader>
 
           <ScrollArea className="min-h-0 flex-1">
@@ -490,7 +506,7 @@ export function ContactSheet({ state, onStateChange }: ContactSheetProps) {
                   />
                 </form>
               ) : contact ? (
-                // Keyed so each newly opened contact starts on Details.
+                // Keyed so each newly opened contact starts on Leads.
                 <ContactViewTabs key={contact.id} contact={contact} canEdit={canEdit} />
               ) : (
                 <div className="space-y-3">

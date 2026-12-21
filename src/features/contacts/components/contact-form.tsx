@@ -139,52 +139,7 @@ export function ContactForm({ control, canReassign, isCreate }: ContactFormProps
             label="Alternate mobile"
             inputMode="tel"
             placeholder="Optional"
-            fieldClassName="sm:col-span-2"
           />
-        </div>
-      </FieldSet>
-
-      <FieldSet>
-        <FieldLegend>Lead</FieldLegend>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <FormSelect
-            control={control}
-            name="leadStatusId"
-            label="Lead status"
-            options={statusOptions}
-          />
-          {canReassign && (
-            <FormSelect
-              control={control}
-              name="leadOwnerId"
-              label="Lead owner"
-              options={ownerOptions}
-              allowEmpty
-              placeholder={isCreate ? 'Auto-assign' : 'Unassigned'}
-              description={
-                isCreate ? 'Leave empty to route the lead with the assignment rules.' : undefined
-              }
-            />
-          )}
-          <FormSelect
-            control={control}
-            name="source"
-            label="Lead source"
-            options={optionsFrom(LEAD_SOURCES)}
-            allowEmpty
-          />
-          <FormInput
-            control={control}
-            name="destination"
-            label="Destination"
-            list="destination-options"
-            placeholder="e.g. Goa"
-          />
-          <datalist id="destination-options">
-            {DESTINATIONS.map((destination) => (
-              <option key={destination} value={destination} />
-            ))}
-          </datalist>
           <FormSelect
             control={control}
             name="companyId"
@@ -196,6 +151,51 @@ export function ContactForm({ control, canReassign, isCreate }: ContactFormProps
         </div>
         <FormTextarea control={control} name="notes" label="Notes" rows={3} />
       </FieldSet>
+
+      {/* A lead's details are edited on the lead itself; only a new contact starts Lead #1 here. */}
+      {isCreate && (
+        <FieldSet>
+          <FieldLegend>Lead</FieldLegend>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FormSelect
+              control={control}
+              name="leadStatusId"
+              label="Lead status"
+              options={statusOptions}
+            />
+            {canReassign && (
+              <FormSelect
+                control={control}
+                name="leadOwnerId"
+                label="Lead owner"
+                options={ownerOptions}
+                allowEmpty
+                placeholder="Auto-assign"
+                description="Leave empty to route the lead with the assignment rules."
+              />
+            )}
+            <FormSelect
+              control={control}
+              name="source"
+              label="Lead source"
+              options={optionsFrom(LEAD_SOURCES)}
+              allowEmpty
+            />
+            <FormInput
+              control={control}
+              name="destination"
+              label="Destination"
+              list="destination-options"
+              placeholder="e.g. Goa"
+            />
+            <datalist id="destination-options">
+              {DESTINATIONS.map((destination) => (
+                <option key={destination} value={destination} />
+              ))}
+            </datalist>
+          </div>
+        </FieldSet>
+      )}
 
       <FieldSet>
         <div className="flex items-center justify-between gap-2">

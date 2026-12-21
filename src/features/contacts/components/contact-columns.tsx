@@ -7,18 +7,20 @@ import {
   facetFilterFn,
 } from '@/components/data/data-table';
 import { UserChip } from '@/components/data/user-chip';
+import { Badge } from '@/components/ui/badge';
 import type { User } from '@/features/auth';
 import type { Company, CustomFieldDefinition } from '@/features/companies';
 import { formatDate } from '@/lib/format';
 
-import { leadStatusById, LIFECYCLE_STAGES } from '../constants';
-import type { Contact, ContactFieldValues } from '../types';
+import { ENQUIRY_STATUSES } from '../constants';
+import type { Contact, ContactFieldValues, Enquiry } from '../types';
 
-import { LifecycleStageBadge, OptedOutBadge, TemperatureBadge } from './contact-badges';
-import { LeadStatusBadge } from './lead-status-badge';
+import { OptedOutBadge, TemperatureBadge } from './contact-badges';
+
+const enquiryStatusOrder = (status: string | undefined) =>
+  ENQUIRY_STATUSES.findIndex((entry) => entry.value === status);
 
 const TEMPERATURE_ORDER = { hot: 3, warm: 2, cold: 1 } as const;
-const stageOrder = (stage: string) => LIFECYCLE_STAGES.findIndex((entry) => entry.id === stage);
 
 interface ColumnOptions {
   users: Map<string, User>;
@@ -26,6 +28,8 @@ interface ColumnOptions {
   /** User-defined fields: each becomes a column after the built-in ones. */
   customFields: CustomFieldDefinition[];
   fieldValues: ContactFieldValues;
+  /** Each contact's newest lead (highest #), keyed by contact id. */
+  latestLeads: Map<string, Enquiry>;
   onView: (contact: Contact) => void;
   onEdit: (contact: Contact) => void;
   onDelete: (contact: Contact) => void;
@@ -40,6 +44,7 @@ export function getContactColumns({
   companies,
   customFields,
   fieldValues,
+  latestLeads,
   onView,
   onEdit,
   onDelete,
@@ -58,6 +63,9 @@ export function getContactColumns({
       return value || <span className="text-muted-foreground">—</span>;
     },
   }));
+
+  /** Who handles the contact now: the newest lead's owner, else the contact's own. */
+  const ownerOf = (contact: Contact) => latestLeads.get(contact.id)?.ownerId ?? contact.leadOwnerId;
 
   return [
     {
@@ -100,25 +108,27 @@ export function getContactColumns({
     },
     {
       id: 'status',
-      accessorFn: (contact) => (contact.leadStatusId === null ? '' : String(contact.leadStatusId)),
+      accessorFn: (contact) => latestLeads.get(contact.id)?.status ?? '',
       meta: { label: 'Lead status' },
       filterFn: facetFilterFn,
+      enableGlobalFilter: false,
       sortingFn: (a, b) =>
-        (leadStatusById(a.original.leadStatusId)?.label ?? '').localeCompare(
-          leadStatusById(b.original.leadStatusId)?.label ?? '',
-        ),
+        enquiryStatusOrder(latestLeads.get(a.original.id)?.status) -
+        enquiryStatusOrder(latestLeads.get(b.original.id)?.status),
       header: ({ column }) => <DataTableColumnHeader column={column} title="Lead status" />,
-      cell: ({ row }) => <LeadStatusBadge statusId={row.original.leadStatusId} />,
-    },
-    {
-      id: 'lifecycle',
-      accessorKey: 'lifecycleStage',
-      meta: { label: 'Lifecycle stage' },
-      filterFn: facetFilterFn,
-      sortingFn: (a, b) =>
-        stageOrder(a.original.lifecycleStage) - stageOrder(b.original.lifecycleStage),
-      header: ({ column }) => <DataTableColumnHeader column={column} title="Stage" />,
-      cell: ({ row }) => <LifecycleStageBadge stage={row.original.lifecycleStage} />,
+      cell: ({ row }) => {
+        const lead = latestLeads.get(row.original.id);
+        if (!lead) return <span className="text-muted-foreground">—</span>;
+        const entry = ENQUIRY_STATUSES.find((item) => item.value === lead.status);
+        return (
+          <div className="flex items-center gap-1.5 whitespace-nowrap">
+            <Badge variant={entry?.variant ?? 'secondary'}>{entry?.label ?? lead.status}</Badge>
+            {lead.seq > 1 && (
+              <span className="text-xs text-muted-foreground">Lead #{lead.seq}</span>
+            )}
+          </div>
+        );
+      },
     },
     {
       id: 'temperature',
@@ -134,19 +144,18 @@ export function getContactColumns({
     },
     {
       id: 'owner',
-      accessorFn: (contact) => contact.leadOwnerId ?? '',
+      accessorFn: (contact) => ownerOf(contact) ?? '',
       meta: { label: 'Lead owner' },
       filterFn: facetFilterFn,
       sortingFn: (a, b) =>
-        (users.get(a.original.leadOwnerId ?? '')?.name ?? '').localeCompare(
-          users.get(b.original.leadOwnerId ?? '')?.name ?? '',
+        (users.get(ownerOf(a.original) ?? '')?.name ?? '').localeCompare(
+          users.get(ownerOf(b.original) ?? '')?.name ?? '',
         ),
       header: ({ column }) => <DataTableColumnHeader column={column} title="Owner" />,
-      cell: ({ row }) => (
-        <UserChip
-          name={row.original.leadOwnerId ? users.get(row.original.leadOwnerId)?.name : undefined}
-        />
-      ),
+      cell: ({ row }) => {
+        const ownerId = ownerOf(row.original);
+        return <UserChip name={ownerId ? users.get(ownerId)?.name : undefined} />;
+      },
     },
     {
       id: 'source',

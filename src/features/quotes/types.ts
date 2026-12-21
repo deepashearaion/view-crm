@@ -186,6 +186,8 @@ export interface AdvanceDto {
   /** Set when taken against a quote. */
   quote_id: number | null;
   against: AdvanceAgainst;
+  /** Set when taken while creating an invoice: it counts towards that invoice. */
+  invoice_id?: number | null;
   amount_paise: number;
   method: AdvanceMethod;
   reference: string;
@@ -204,6 +206,7 @@ export interface Advance {
   enquirySeq: number;
   quoteId: string | null;
   against: AdvanceAgainst;
+  invoiceId: string | null;
   amountPaise: number;
   method: AdvanceMethod;
   reference: string;

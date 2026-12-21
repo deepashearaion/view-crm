@@ -25,6 +25,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { useUserLookup } from '@/features/auth';
 import {
+  ContactReachButtons,
   ContactSheet,
   ContactTimeline,
   ENQUIRY_STATUSES,
@@ -36,13 +37,14 @@ import {
   type EnquiryStatus,
 } from '@/features/contacts';
 import { advancesForLead, useAdvances, useQuotes } from '@/features/quotes';
+import { ContactTasksPanel } from '@/features/tasks';
+import { mailtoHref, telHref } from '@/lib/contact-links';
 import { formatDate, formatDateTime, initials } from '@/lib/format';
 import { errorMessage } from '@/services';
 
 import type { LeadRow } from './lead-columns';
 import { LeadPaymentTab } from './lead-payment-tab';
 import { LeadQuoteTab } from './lead-quote-tab';
-import { LeadTasksTab } from './lead-tasks-tab';
 
 const LEAD_DIALOG_TABS = [
   { value: 'details', label: 'Lead details' },
@@ -298,7 +300,7 @@ export function LeadDialog({ lead, onOpenChange, canEdit, onLose }: LeadDialogPr
                       <Fact icon={Phone} label="Phone">
                         {lead.contact.mobile && (
                           <a
-                            href={`tel:${lead.contact.mobile.replace(/\s/g, '')}`}
+                            href={telHref(lead.contact.mobile)}
                             className="underline-offset-4 hover:underline"
                           >
                             {lead.contact.mobile}
@@ -308,7 +310,7 @@ export function LeadDialog({ lead, onOpenChange, canEdit, onLose }: LeadDialogPr
                       <Fact icon={Mail} label="Email">
                         {lead.contact.email && (
                           <a
-                            href={`mailto:${lead.contact.email}`}
+                            href={mailtoHref(lead.contact.email)}
                             className="underline-offset-4 hover:underline"
                           >
                             {lead.contact.email}
@@ -341,6 +343,13 @@ export function LeadDialog({ lead, onOpenChange, canEdit, onLose }: LeadDialogPr
                       Edit
                     </Button>
                   )}
+                </div>
+                <div className="flex flex-wrap gap-2 sm:pl-16">
+                  <ContactReachButtons
+                    name={lead.contact.fullName}
+                    mobile={lead.contact.mobile}
+                    email={lead.contact.email}
+                  />
                 </div>
               </DialogHeader>
 
@@ -378,7 +387,11 @@ export function LeadDialog({ lead, onOpenChange, canEdit, onLose }: LeadDialogPr
                       />
                     </TabsContent>
                     <TabsContent value="tasks">
-                      <LeadTasksTab contactId={lead.contactId} canEdit={canEdit} mode="tasks" />
+                      <ContactTasksPanel
+                        contactId={lead.contactId}
+                        canEdit={canEdit}
+                        mode="tasks"
+                      />
                     </TabsContent>
                     <TabsContent value="call_text">
                       <ContactTimeline
@@ -391,7 +404,11 @@ export function LeadDialog({ lead, onOpenChange, canEdit, onLose }: LeadDialogPr
                       <ContactTimeline contactId={lead.contactId} canEdit={canEdit} />
                     </TabsContent>
                     <TabsContent value="reminder">
-                      <LeadTasksTab contactId={lead.contactId} canEdit={canEdit} mode="reminders" />
+                      <ContactTasksPanel
+                        contactId={lead.contactId}
+                        canEdit={canEdit}
+                        mode="reminders"
+                      />
                     </TabsContent>
                     <TabsContent value="payment">
                       <LeadPaymentTab
